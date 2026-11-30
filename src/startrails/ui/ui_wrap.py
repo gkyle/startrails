@@ -561,9 +561,9 @@ class Ui_AppWindow(QObject, Ui_MainWindow):
                 )
         if data is not None:
             if isinstance(data, np.ndarray):
-                # In-memory preview update
+                # Progress pixels have no input-file identity or streak overlays.
                 if hasattr(self, "canvas_main") and self.canvas_main is not None:
-                    self.canvas_main.setFromNumpyArray(data, resetZoomAndPosition=False)
+                    self.canvas_main.set_file_pixels(None, data, reset_zoom_and_position=False)
             elif isinstance(data, File):
                 output_files = getattr(self, "outputFiles", None)
                 if output_files is not None and hasattr(output_files, "model"):
@@ -581,7 +581,9 @@ class Ui_AppWindow(QObject, Ui_MainWindow):
                         preview = data[key]
                         break
                 if preview is not None and hasattr(self, "canvas_main") and self.canvas_main is not None:
-                    self.canvas_main.setFromNumpyArray(preview, resetZoomAndPosition=False, is_bgr=data.get("color_space") != "rgb")
+                    self.canvas_main.set_file_pixels(
+                        None, preview, reset_zoom_and_position=False, is_bgr=data.get("color_space") != "rgb"
+                    )
 
     def doCancelOp(self):
         if hasattr(self.app, "doInterruptOperation"):
