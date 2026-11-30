@@ -23,6 +23,7 @@ from startrails.lib.file import (
 from startrails.lib.startrails.source_map import locate_sources, output_sidecar, relative_path, signature
 from startrails.lib.artifacts import ArtifactTransaction
 from startrails.lib.denoise.mask import MaskHandler
+from startrails.lib.startrails.defaults import STARTRAILS_DEFAULTS
 from startrails.op.startrails.export_masked_images import ExportMaskedImages
 from startrails.op.startrails.export_streaks_training import ExportStreaksDetectTraining
 from startrails.op.startrails.stack_images import StackImages
@@ -114,6 +115,7 @@ class StarTrailsWorkflow(Workflow, SkyMaskingWorkflowMixin):
 
     def clearInputFileList(self) -> None:
         self.project.rawInputFiles = []
+        self.project.foreground_reference_id = STARTRAILS_DEFAULTS.foreground_reference_id
         self._clear_sky_reference()
         self.save_project()
 
@@ -140,6 +142,7 @@ class StarTrailsWorkflow(Workflow, SkyMaskingWorkflowMixin):
 
         if clear:
             self.project.rawInputFiles = []
+            self.project.foreground_reference_id = STARTRAILS_DEFAULTS.foreground_reference_id
             self._clear_sky_reference()
         self.project.rawInputFiles.extend(added)
         self.sortInputFiles()
@@ -172,6 +175,10 @@ class StarTrailsWorkflow(Workflow, SkyMaskingWorkflowMixin):
 
     def removeInputFile(self, file: InputFile) -> None:
         self.project.rawInputFiles.remove(file)
+        if self.project.foreground_reference_id == file.sourceId:
+            self.project.foreground_reference_id = STARTRAILS_DEFAULTS.foreground_reference_id
+            if self.project.sky_mask_path is not None and not self.project.include_foreground:
+                self.project.invalidate_sky_processing(clear_detections=False)
         if self.project.sky_reference_id == file.sourceId:
             self._clear_sky_reference()
         self.save_project()
@@ -277,6 +284,10 @@ class StarTrailsWorkflow(Workflow, SkyMaskingWorkflowMixin):
         stackImages = StackImages(useGPU)
         self._guard_operation(stackImages)
         sky_mask = self._processing_sky_mask()
+        foreground_reference = (
+            self.project.get_foreground_reference()
+            if sky_mask is not None and not self.project.include_foreground else None
+        )
         filteredInputFiles = self.project.stack_input_files()
         if not filteredInputFiles:
             raise ValueError("Include at least one input image in the stack.")
@@ -305,6 +316,7 @@ class StarTrailsWorkflow(Workflow, SkyMaskingWorkflowMixin):
                 batchSize=batchSize,
                 sky_mask=sky_mask,
                 include_foreground=self.project.include_foreground,
+                foreground_reference=foreground_reference,
             )
         finally:
             self.app.activeOperation = None

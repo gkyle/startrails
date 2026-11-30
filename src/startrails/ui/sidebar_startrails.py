@@ -161,7 +161,7 @@ class Sidebar(QWidget):
             self.skyCard.setStatus(
                 status if has_inputs else "locked", subtitle if has_inputs else "Add input files to begin",
             )
-            self.stack.ui.includeForeground.setEnabled(project.sky_mask_path is not None)
+            self.stack.refresh_foreground_options()
         has_pending = project.corrections_pending()
         corrections_count = project.corrections_count()
         applied_corrections = project.applied_corrections

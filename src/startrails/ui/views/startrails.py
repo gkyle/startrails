@@ -61,6 +61,7 @@ class StarTrailsView(ModeView):
         self._mask_generation = 0
         self._disposed = False
         self._include_foreground = app.project.include_foreground
+        self._foreground_reference_id = app.project.foreground_reference_id
 
     def _from_shell(self, name: str) -> Any:
         shell = getattr(self, "shell", None)
@@ -302,8 +303,10 @@ class StarTrailsView(ModeView):
 
     def _on_stack_settings_changed(self):
         include = self.app.project.include_foreground
-        if include != self._include_foreground:
+        reference_id = self.app.project.foreground_reference_id
+        if include != self._include_foreground or reference_id != self._foreground_reference_id:
             self._include_foreground = include
+            self._foreground_reference_id = reference_id
             self.app.project.invalidate_sky_processing(clear_detections=False)
             self.slotRefreshOutputs()
         if hasattr(self.app, "saveProject"):
@@ -456,6 +459,7 @@ class StarTrailsView(ModeView):
     def resetProjectView(self):
         self._mask_generation += 1
         self._include_foreground = self.app.project.include_foreground
+        self._foreground_reference_id = self.app.project.foreground_reference_id
         if self.mask_controller is not None:
             self.shell.canvas_main.set_mask_edit_mode(False)
             self.shell.canvas_main.set_denoise_mask(None)

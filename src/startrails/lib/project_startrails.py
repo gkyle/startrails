@@ -11,10 +11,10 @@ import numpy as np
 
 from startrails.lib.file import InputFile, OutputFile, Unpickle
 from startrails.lib.project_type import get_project_output_dir
-from startrails.lib.startrails.defaults import DEFAULT_PROJECT_FILENAME, STARTRAILS_DEFAULTS
+from startrails.lib.startrails.defaults import DEFAULT_PROJECT_FILENAME, MIDDLE_FOREGROUND_REFERENCE, STARTRAILS_DEFAULTS
 
 _SKY_SETTING_NAMES: Final[tuple[str, ...]] = (
-    "include_foreground", "auto_mask_model", "auto_mask_path",
+    "include_foreground", "foreground_reference_id", "auto_mask_model", "auto_mask_path",
     "mask_search_radius", "mask_erosion_pixels", "mask_foliage_protection",
 )
 
@@ -98,7 +98,10 @@ class Project(Unpickle):
         """Restore persisted settings omitted or blanked by older project formats."""
         for field_name, default_name in _PERSISTED_SETTING_DEFAULTS.items():
             value = getattr(self, field_name, None)
-            if value is None or (field_name in _EMPTY_STRING_SETTINGS and value == ""):
+            # None deliberately selects no foreground reference; only an omitted field inherits the middle input.
+            if (not hasattr(self, field_name)
+                    or (value is None and field_name != "foreground_reference_id")
+                    or (field_name in _EMPTY_STRING_SETTINGS and value == "")):
                 setattr(self, field_name, getattr(STARTRAILS_DEFAULTS, default_name))
 
         for name, default in (("sky_mask_path", None), ("sky_reference_id", None), ("processing_revision", 0)):
@@ -130,6 +133,17 @@ class Project(Unpickle):
     def stack_input_files(self) -> List[InputFile]:
         """Return the inputs included in stacking, in project order."""
         return [file for file in self.rawInputFiles if not file.excludeFromStack]
+
+    def get_foreground_reference(self) -> Optional[InputFile]:
+        """Resolve None, the middle input default, or a saved source ID (including excluded inputs)."""
+        if self.foreground_reference_id is None or not self.rawInputFiles:
+            return None
+        if self.foreground_reference_id == MIDDLE_FOREGROUND_REFERENCE:
+            return self.rawInputFiles[len(self.rawInputFiles) // 2]
+        for file in self.rawInputFiles:
+            if file.sourceId == self.foreground_reference_id:
+                return file
+        raise ValueError("The foreground reference is no longer an input. Select another foreground frame.")
 
     def corrections_count(self) -> int:
         """Count user corrections on the inputs included in stacking."""

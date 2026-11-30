@@ -27,10 +27,48 @@
     <number>0</number>
    </property>
    <item>
-    <widget class="QCheckBox" name="includeForeground">
-     <property name="text"><string>Include foreground</string></property>
-     <property name="toolTip"><string>When sky masking is enabled, include the foreground in the maximum stack. Turn off to leave pixels outside the sky mask black.</string></property>
-     <property name="checked"><bool>true</bool></property>
+    <layout class="QHBoxLayout" name="foregroundStackRow">
+     <item>
+      <widget class="CheckboxLabel" name="stackForegroundLabel">
+       <property name="text"><string>Stack foreground</string></property>
+       <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+       <property name="buddy"><cstring>includeForeground</cstring></property>
+      </widget>
+     </item>
+     <item alignment="Qt::AlignmentFlag::AlignRight">
+      <widget class="QCheckBox" name="includeForeground">
+       <property name="text"><string/></property>
+       <property name="accessibleName"><string>Stack foreground</string></property>
+       <property name="toolTip"><string>Stack foreground pixels from every input. Turn off to use a foreground reference frame instead.</string></property>
+       <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+       <property name="checked"><bool>true</bool></property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QWidget" name="foregroundReferenceRow" native="true">
+     <property name="visible"><bool>false</bool></property>
+     <layout class="QVBoxLayout" name="foregroundReferenceLayout">
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+      <item>
+       <widget class="QLabel" name="foregroundReferenceLabel">
+        <property name="text"><string>Foreground reference</string></property>
+        <property name="buddy"><cstring>foregroundReference</cstring></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QComboBox" name="foregroundReference">
+        <property name="accessibleName"><string>Foreground reference</string></property>
+        <property name="toolTip"><string>Use this frame unchanged outside the sky mask. None leaves the foreground black.</string></property>
+        <property name="minimumContentsLength"><number>10</number></property>
+        <property name="sizeAdjustPolicy"><enum>QComboBox::SizeAdjustPolicy::AdjustToMinimumContentsLengthWithIcon</enum></property>
+       </widget>
+      </item>
+     </layout>
     </widget>
    </item>
    <item>

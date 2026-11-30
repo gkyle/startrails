@@ -1,7 +1,7 @@
 """Startrails-specific step settings widgets."""
 
 from types import SimpleNamespace
-from PySide6.QtCore import QSignalBlocker, Signal
+from PySide6.QtCore import QSignalBlocker, Signal, Qt
 from PySide6.QtWidgets import QWidget
 from startrails.lib.gpu import resolve_torch_device
 from startrails.lib.project_startrails import Project
@@ -210,6 +210,7 @@ class StackSettings(QWidget):
             elif hasattr(self.ui, attr) and not hasattr(self.ui, stack_attr):
                 setattr(self.ui, stack_attr, getattr(self.ui, attr))
         self._first_file = None
+        self._foreground_options = ()
         self._has_masks = None
         if getattr(self.ui, "advancedToggle", None) is not None:
             self.ui.advancedToggle.toggled.connect(self._toggle_advanced)
@@ -224,6 +225,7 @@ class StackSettings(QWidget):
         self.ui.useGPU.toggled.connect(self._on_setting_changed)
         if hasattr(self.ui, "includeForeground"):
             self.ui.includeForeground.toggled.connect(self._on_setting_changed)
+            self.ui.foregroundReference.currentIndexChanged.connect(self._on_foreground_reference_changed)
         if hasattr(self.ui, "streaks"):
             if hasattr(self.ui.streaks, "currentIndexChanged"):
                 self.ui.streaks.currentIndexChanged.connect(self._on_setting_changed)
@@ -233,7 +235,36 @@ class StackSettings(QWidget):
 
     def _on_setting_changed(self, *args):
         self._persist_to_project()
+        self.refresh_foreground_options()
         self.settings_changed.emit()
+
+    def _on_foreground_reference_changed(self, index):
+        self.app.project.foreground_reference_id = self.ui.foregroundReference.currentData()
+        self.settings_changed.emit()
+
+    def refresh_foreground_options(self):
+        if not hasattr(self.ui, "foregroundReference"):
+            return
+        project = getattr(self.app, "project", None)
+        has_mask = project is not None and project.sky_mask_path is not None
+        self.ui.includeForeground.setEnabled(has_mask)
+        self.ui.stackForegroundLabel.setEnabled(has_mask)
+        self.ui.foregroundReferenceRow.setVisible(has_mask and not project.include_foreground)
+        if project is None:
+            return
+        files = project.rawInputFiles
+        options = tuple((file.sourceId, file.basename, file.path) for file in files)
+        combo = self.ui.foregroundReference
+        reference = project.get_foreground_reference()
+        with QSignalBlocker(combo):
+            if options != self._foreground_options or not combo.count():
+                combo.clear()
+                combo.addItem("None", None)
+                for index, file in enumerate(files, start=1):
+                    combo.addItem(f"{index}: {file.basename}", file.sourceId)
+                    combo.setItemData(index, file.path, Qt.ItemDataRole.ToolTipRole)
+                self._foreground_options = options
+            combo.setCurrentIndex(combo.findData(reference.sourceId if reference is not None else None))
 
     def _persist_to_project(self):
         project = getattr(self.app, "project", None)
@@ -254,7 +285,7 @@ class StackSettings(QWidget):
         if hasattr(self.ui, "includeForeground"):
             with QSignalBlocker(self.ui.includeForeground):
                 self.ui.includeForeground.setChecked(source.include_foreground)
-            self.ui.includeForeground.setEnabled(source.sky_mask_path is not None)
+            self.refresh_foreground_options()
 
         with QSignalBlocker(self.ui.fade):
             self.ui.fade.setCurrentIndex(int(source.fadeMode))
@@ -309,6 +340,7 @@ class StackSettings(QWidget):
 
     def refresh_inputs(self):
         files = self.app.getInputFileList() if (self.app and hasattr(self.app, "getInputFileList")) else []
+        self.refresh_foreground_options()
         first = files[0] if files else None
         self.ui.run.setEnabled(bool(files))
         update_gpu_checkbox(self.ui.useGPU, self.app, enabled=bool(files))

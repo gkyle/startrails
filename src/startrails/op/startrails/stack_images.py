@@ -50,15 +50,27 @@ class StackImages(Observable):
         return outImage
 
     def stack(self, srcFiles: List[InputFile], outfile: OutputFile, applyMasks=False, fade=False, fadeGradient=None,
-              batchSize=None, *, sky_mask=None, include_foreground=True):
-        """Maximum-stack inputs, optionally clipping streak removal and foreground to a sky region."""
+              batchSize=None, *, sky_mask=None, include_foreground=True, foreground_reference=None):
+        """Stack the sky and either stack foreground, copy an unprocessed reference, or leave it black."""
         if not srcFiles:
             raise ValueError("Include at least one input image in the stack.")
         batchSize = self.defaultBatchSize if batchSize is None else max(1, int(batchSize))
         self.batch = []
         self.sourceOwners = None
-        self.ownerDtype = source_dtype(len(srcFiles))
-        sources = snapshot_sources(srcFiles, outfile)
+        provenance_files = list(srcFiles)
+        use_reference = sky_mask is not None and not include_foreground and foreground_reference is not None
+        reference_index = None
+        if use_reference:
+            foreground_reference = copy(foreground_reference)
+            reference_index = next(
+                (index for index, file in enumerate(provenance_files)
+                 if file.sourceId == foreground_reference.sourceId),
+                len(provenance_files),
+            )
+            if reference_index == len(provenance_files):
+                provenance_files.append(foreground_reference)
+        self.ownerDtype = source_dtype(len(provenance_files))
+        sources = snapshot_sources(provenance_files, outfile)
         # Freeze preprocessing inputs before workers start. Later edits belong to
         # the next stack, not the output whose provenance is being recorded.
         inputs = []
@@ -111,6 +123,18 @@ class StackImages(Observable):
                 if self.shouldInterrupt() or completedCount != targetCount:
                     raise CancelledError("Stack cancelled")
                 owners = get_array_module(self.useGPU)[0].asnumpy(self.sourceOwners) if self.useGPU else self.sourceOwners
+                if use_reference:
+                    reference_pixels = cv2.imread(foreground_reference.path, cv2.IMREAD_UNCHANGED)
+                    if reference_pixels is None:
+                        raise ValueError(f"Failed to load foreground reference: {foreground_reference.path}")
+                    if reference_pixels.shape != outImg.shape or reference_pixels.dtype != outImg.dtype:
+                        raise ValueError("Foreground reference must match the stack's dimensions and bit depth.")
+                    foreground = ~MaskHandler.binary_region(sky_mask, outImg.shape[:2])
+                    outImg = outImg.copy()  # Completed batch previews may still be queued for display.
+                    outImg[foreground] = reference_pixels[foreground]
+                    owners[foreground] = numpy.where(
+                        reference_pixels[foreground] > 0, reference_index, numpy.iinfo(self.ownerDtype).max,
+                    )
                 staged_image = transaction.stage(outfile.path)
                 imwrite(staged_image, outImg, quality=STACKED_JPEG_QUALITY, compression=False,
                         allow_alternate_path=False)
@@ -118,6 +142,7 @@ class StackImages(Observable):
                     "apply_masks": bool(applyMasks), "fade": bool(fade),
                     "fade_gradient": fadeGradient, "tie_break": "first_source_in_stack_order",
                     "sky_masked": sky_mask is not None, "include_foreground": include_foreground,
+                    "foreground_reference_id": foreground_reference.sourceId if use_reference else None,
                 }, transaction=transaction, stack_path=staged_image)
                 transaction.commit()
                 outfile.sourceMap = source_map_name

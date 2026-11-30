@@ -15,10 +15,10 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QFont, QFontDatabase, QGradient, QIcon,
     QImage, QKeySequence, QLinearGradient, QPainter,
     QPalette, QPixmap, QRadialGradient, QTransform)
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QFrame,
-    QGridLayout, QHBoxLayout, QLabel, QPushButton,
-    QSizePolicy, QSpinBox, QToolButton, QVBoxLayout,
-    QWidget)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
+    QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QPushButton, QSizePolicy, QSpinBox, QToolButton,
+    QVBoxLayout, QWidget)
 
 from startrails.ui.checkbox_label import CheckboxLabel
 from . import resources_rc
@@ -32,11 +32,44 @@ class Ui_StackSettings(object):
         self.layout.setSpacing(6)
         self.layout.setObjectName(u"layout")
         self.layout.setContentsMargins(0, 0, 0, 0)
+        self.foregroundStackRow = QHBoxLayout()
+        self.foregroundStackRow.setObjectName(u"foregroundStackRow")
+        self.stackForegroundLabel = CheckboxLabel(StackSettings)
+        self.stackForegroundLabel.setObjectName(u"stackForegroundLabel")
+        self.stackForegroundLabel.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+
+        self.foregroundStackRow.addWidget(self.stackForegroundLabel)
+
         self.includeForeground = QCheckBox(StackSettings)
         self.includeForeground.setObjectName(u"includeForeground")
+        self.includeForeground.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.includeForeground.setChecked(True)
 
-        self.layout.addWidget(self.includeForeground)
+        self.foregroundStackRow.addWidget(self.includeForeground, 0, Qt.AlignmentFlag.AlignRight)
+
+
+        self.layout.addLayout(self.foregroundStackRow)
+
+        self.foregroundReferenceRow = QWidget(StackSettings)
+        self.foregroundReferenceRow.setObjectName(u"foregroundReferenceRow")
+        self.foregroundReferenceRow.setVisible(False)
+        self.foregroundReferenceLayout = QVBoxLayout(self.foregroundReferenceRow)
+        self.foregroundReferenceLayout.setObjectName(u"foregroundReferenceLayout")
+        self.foregroundReferenceLayout.setContentsMargins(0, 0, 0, 0)
+        self.foregroundReferenceLabel = QLabel(self.foregroundReferenceRow)
+        self.foregroundReferenceLabel.setObjectName(u"foregroundReferenceLabel")
+
+        self.foregroundReferenceLayout.addWidget(self.foregroundReferenceLabel)
+
+        self.foregroundReference = QComboBox(self.foregroundReferenceRow)
+        self.foregroundReference.setObjectName(u"foregroundReference")
+        self.foregroundReference.setMinimumContentsLength(10)
+        self.foregroundReference.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+
+        self.foregroundReferenceLayout.addWidget(self.foregroundReference)
+
+
+        self.layout.addWidget(self.foregroundReferenceRow)
 
         self.fields = QGridLayout()
         self.fields.setSpacing(8)
@@ -251,6 +284,8 @@ class Ui_StackSettings(object):
         self.layout.addWidget(self.error)
 
 #if QT_CONFIG(shortcut)
+        self.stackForegroundLabel.setBuddy(self.includeForeground)
+        self.foregroundReferenceLabel.setBuddy(self.foregroundReference)
         self.amountLabel.setBuddy(self.fadeAmount)
         self.useGPULabel.setBuddy(self.useGPU)
         self.batchLabel.setBuddy(self.batchSize)
@@ -262,9 +297,20 @@ class Ui_StackSettings(object):
     # setupUi
 
     def retranslateUi(self, StackSettings):
-        self.includeForeground.setText(QCoreApplication.translate("StackSettings", u"Include foreground", None))
+        self.stackForegroundLabel.setText(QCoreApplication.translate("StackSettings", u"Stack foreground", None))
+        self.includeForeground.setText("")
+#if QT_CONFIG(accessibility)
+        self.includeForeground.setAccessibleName(QCoreApplication.translate("StackSettings", u"Stack foreground", None))
+#endif // QT_CONFIG(accessibility)
 #if QT_CONFIG(tooltip)
-        self.includeForeground.setToolTip(QCoreApplication.translate("StackSettings", u"When sky masking is enabled, include the foreground in the maximum stack. Turn off to leave pixels outside the sky mask black.", None))
+        self.includeForeground.setToolTip(QCoreApplication.translate("StackSettings", u"Stack foreground pixels from every input. Turn off to use a foreground reference frame instead.", None))
+#endif // QT_CONFIG(tooltip)
+        self.foregroundReferenceLabel.setText(QCoreApplication.translate("StackSettings", u"Foreground reference", None))
+#if QT_CONFIG(accessibility)
+        self.foregroundReference.setAccessibleName(QCoreApplication.translate("StackSettings", u"Foreground reference", None))
+#endif // QT_CONFIG(accessibility)
+#if QT_CONFIG(tooltip)
+        self.foregroundReference.setToolTip(QCoreApplication.translate("StackSettings", u"Use this frame unchanged outside the sky mask. None leaves the foreground black.", None))
 #endif // QT_CONFIG(tooltip)
         self.methodLabel.setText(QCoreApplication.translate("StackSettings", u"Method", None))
         self.method.setText(QCoreApplication.translate("StackSettings", u"Lighten", None))

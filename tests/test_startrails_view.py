@@ -86,6 +86,46 @@ class StarTrailsArtifactTests(IsolatedTestCase):
 
 
 class StarTrailsViewPreviewTests(QtTestCase):
+    def test_foreground_reference_selector_defaults_to_middle_and_persists_selections(self):
+        ctx = self._build_view()
+        for index in range(3):
+            path = _write_solid_image(self.root / f"extra-{index}.tif", 80 + index)
+            ctx.app.project.rawInputFiles.append(InputFile(path.name, str(path)))
+        ctx.view.slotRefreshInputs()
+        controls = ctx.sidebar.stack.ui
+        self.assertFalse(controls.includeForeground.isEnabled())
+        self.assertTrue(controls.foregroundReferenceRow.isHidden())
+        ctx.sidebar.skyCard.setExpanded(True)
+        mask = np.zeros((12, 12), np.float32)
+        mask[:6] = 1
+        ctx.canvas.set_denoise_mask(mask)
+        ctx.canvas.mask_changed.emit()
+        self.assertTrue(controls.includeForeground.isEnabled())
+        self.assertTrue(controls.foregroundReferenceRow.isHidden())
+        ctx.sidebar.stackCard.setExpanded(True)
+        controls.includeForeground.setChecked(False)
+        self.assertFalse(controls.foregroundReferenceRow.isHidden())
+        self.assertEqual(controls.foregroundReference.currentData(), ctx.app.getInputFileList()[2].sourceId)
+
+        chosen = ctx.app.getInputFileList()[-1]
+        controls.foregroundReference.setCurrentIndex(controls.foregroundReference.findData(chosen.sourceId))
+        self.assertEqual(ctx.app.project.get_foreground_reference(), chosen)
+        ctx.app.loadProject(ctx.app.project.projectFile)
+        ctx.view.resetProjectView()
+        self.assertEqual(controls.foregroundReference.currentData(), chosen.sourceId)
+        self.assertEqual(ctx.app.project.get_foreground_reference().sourceId, chosen.sourceId)
+        ctx.view.slotRemoveFile(ctx.app.getInputFileList()[-1])
+        self.assertEqual(controls.foregroundReference.currentData(), ctx.app.getInputFileList()[2].sourceId)
+
+        controls.foregroundReference.setCurrentIndex(0)
+        self.assertIsNone(ctx.app.project.get_foreground_reference())
+        ctx.app.loadProject(ctx.app.project.projectFile)
+        ctx.view.resetProjectView()
+        self.assertIsNone(controls.foregroundReference.currentData())
+        self.assertIsNone(ctx.app.project.get_foreground_reference())
+        stacked = ctx.app.doStack(False, lambda *args: None, useGPU=False)
+        np.testing.assert_array_equal(cv2.imread(stacked.path, cv2.IMREAD_UNCHANGED)[6:], 0)
+
     def test_sky_detection_delivers_current_results_and_discards_results_after_project_change(self):
         ctx = self._build_view()
         pending = []

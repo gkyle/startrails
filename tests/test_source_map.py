@@ -116,6 +116,43 @@ class SourceMapTests(IsolatedTestCase):
                 else:
                     self.assertFalse(locate_sources(output, self.files, 1, 6, radius=0).candidates)
 
+    def test_foreground_reference_replaces_ground_without_fade_and_preserves_source_lookup(self):
+        first = self.input(np.full((8, 8, 3), 100, np.uint16))
+        second = self.input(np.full((8, 8, 3), 200, np.uint16))
+        reference = self.input(np.full((8, 8, 3), 700, np.uint16))
+        reference.excludeFromStack = True
+        app = self.app()
+        sky = np.zeros((8, 8), np.float32)
+        sky[:4] = 1
+        sky[1, 1] = 0
+        app.workflow.save_sky_mask(sky)
+        app.project.include_foreground = False
+        app.project.foreground_reference_id = reference.sourceId
+        polygon = np.array([[0, 0], [2, 0], [2, 7], [0, 7]])
+        first.streaksManualMasks = [polygon]
+        second.streaksManualMasks = [polygon]
+        reference.streaksManualMasks = [polygon]
+
+        output = app.doStack(True, lambda *args: None, fade=True, fadeAmount=(1.0, 1.0), useGPU=False)
+        # Fade makes both included frames contribute 100; the separate foreground remains unprocessed.
+        expected = np.full((8, 8, 3), 100, np.uint16)
+        expected[:4, :3] = 0
+        expected[sky == 0] = 700
+        np.testing.assert_array_equal(cv2.imread(output.path, cv2.IMREAD_UNCHANGED), expected)
+        self.assertEqual(locate_sources(output, self.files, 1, 6, radius=0).candidates, [reference])
+        self.assertEqual(locate_sources(output, self.files, 1, 1, radius=0).candidates, [reference])
+        self.assertEqual(locate_sources(output, self.files, 6, 2, radius=0).candidates, [first])
+        manifest = json.loads(output_sidecar(output, "sourceMap").read_text())
+        self.assertEqual(manifest["settings"]["foreground_reference_id"], reference.sourceId)
+        previous_bytes = Path(output.path).read_bytes()
+        mismatched = self.input(np.zeros((7, 8, 3), np.uint16))
+        app.project.rawInputFiles.append(mismatched)
+        mismatched.excludeFromStack = True
+        app.project.foreground_reference_id = mismatched.sourceId
+        with self.assertRaisesRegex(ValueError, "Foreground reference must match"):
+            app.doStack(False, lambda *args: None, useGPU=False)
+        self.assertEqual(Path(output.path).read_bytes(), previous_bytes)
+
     def test_channel_winners_equal_stack_and_are_batch_order_independent(self):
         rng = np.random.default_rng(17)
         images = [rng.integers(0, 65535, (18, 24, 3), dtype=np.uint16) for _ in range(7)]
