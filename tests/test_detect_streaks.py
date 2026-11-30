@@ -48,6 +48,32 @@ class PredictionBatchTests(IsolatedTestCase):
             detector.detectStreaks([frame], 0.3, "NMS", 0.2, sky_mask=np.zeros_like(sky))
         self.assertEqual(frame.streaksMasks, [])
 
+    def test_clipping_is_not_published_after_cancellation(self):
+        detector = self.make_detector()
+        path = self.root / "cancel.png"
+        self.assertTrue(cv2.imwrite(str(path), np.full((8, 8, 3), 170, np.uint8)))
+        frame = InputFile(path.name, str(path))
+        polygon = np.array([[1, 1], [6, 1], [6, 6], [1, 6]])
+
+        def predict(*args, **kwargs):
+            return [Mock()]
+
+        def clip(*args, **kwargs):
+            detector.requestInterrupt()
+            return [polygon]
+
+        with (
+            patch.object(detector, "predict", side_effect=predict),
+            patch("startrails.op.startrails.detect_streaks.yolo2sahi", return_value=[]),
+            patch("startrails.op.startrails.detect_streaks.processResults", return_value=[polygon]),
+            patch("startrails.op.startrails.detect_streaks.MaskHandler.clip_polygons", side_effect=clip),
+        ):
+            detector.detectStreaks(
+                [frame], 0.3, "NMS", 0.2,
+                sky_mask=np.ones((8, 8), np.float32),
+            )
+        self.assertEqual(frame.streaksMasks, [])
+
     def make_detector(self):
         with patch("startrails.op.startrails.detect_streaks.YOLO"):
             return DetectStreaks(useGPU=False)
