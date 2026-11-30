@@ -17,7 +17,9 @@ from startrails.lib.file import (
     filled_output,
     preferred_stacked_output,
 )
-from startrails.lib.startrails.source_map import SourceLookup, SourceMapError
+from startrails.lib.startrails.source_map import SourceLookup, SourceMapError, signature
+from startrails.lib.denoise.defaults import DEFAULT_SKY_DETECTION_DEVICE
+from startrails.ui.sky_mask_controller import SkyMaskController
 from startrails.ui.progress import ProgressBarUpdater
 from startrails.ui.signals import getSignals
 from startrails.ui.sidebar_startrails import Sidebar
@@ -55,6 +57,10 @@ class StarTrailsView(ModeView):
         self.readyManualStreaksRemoved = False
         self.sourceLookupSession = None
         self._suppress_review_expand_preview = False
+        self.mask_controller = None
+        self._mask_generation = 0
+        self._disposed = False
+        self._include_foreground = app.project.include_foreground
 
     def _from_shell(self, name: str) -> Any:
         shell = getattr(self, "shell", None)
@@ -233,6 +239,7 @@ class StarTrailsView(ModeView):
         if self.sidebar is None:
             return
         self._init_sidebar_refs()
+        self._bind_sky_mask()
         signals = getSignals()
 
         self.bind_project_actions(self.pushButton_newProject, self.pushButton_openProject)
@@ -285,14 +292,124 @@ class StarTrailsView(ModeView):
             self.connect_signal(self.shell.canvas_main.findBrightestModeChanged, self.pushButton_findBrightest.setChecked)
 
     def teardown(self) -> None:
+        self._disposed = True
+        if self.mask_controller is not None:
+            self.mask_controller.teardown()
         self.clearSourceLookup()
         super().teardown()
         if self.sidebar is not None:
             self.sidebar.setParent(None)
 
     def _on_stack_settings_changed(self):
+        include = self.app.project.include_foreground
+        if include != self._include_foreground:
+            self._include_foreground = include
+            self.app.project.invalidate_sky_processing(clear_detections=False)
+            self.slotRefreshOutputs()
         if hasattr(self.app, "saveProject"):
             self.app.saveProject()
+
+    def _bind_sky_mask(self) -> None:
+        settings = self.sidebar.skySettings
+        self.connect_signal(settings.settings_changed, self._on_sky_settings_changed)
+        self.mask_controller = SkyMaskController(
+            shell=self.shell,
+            settings_widget=settings,
+            get_source_image=lambda: self.app.workflow.get_sky_reference_file(),
+            show_source_image=self._show_sky_source,
+            get_saved_mask=self._saved_sky_mask,
+            save_mask=self._save_sky_mask,
+            detect_sky_fn=lambda *args, **kwargs: self.app.workflow.do_detect_sky(*args, **kwargs),
+            refine_mask_fn=lambda *args, **kwargs: self.app.workflow.do_refine_mask(*args, **kwargs),
+            enqueue_task=self._enqueue_sky_task,
+            get_post_result=self._sky_post_result,
+            get_result_guard=self._sky_result_guard,
+            sky_card=self.sidebar.skyCard,
+            get_device=lambda: DEFAULT_SKY_DETECTION_DEVICE if self.app.project.useGPU else "cpu",
+            get_detection_options=lambda: {
+                "model_path": self.app.project.auto_mask_path,
+                "foliage_protection": self.app.project.mask_foliage_protection,
+            },
+        )
+        self.mask_controller.bind()
+
+    def _sky_result_guard(self):
+        project = self.app.project
+        generation = self._mask_generation
+        revision = project.processing_revision
+        source = self.app.workflow.get_sky_reference_file()
+        source_signature = signature(source.path) if source is not None else None
+
+        def current():
+            if (self._disposed or project is not self.app.project or generation != self._mask_generation
+                    or revision != project.processing_revision
+                    or source is not self.app.workflow.get_sky_reference_file()):
+                return False
+            try:
+                return source is not None and signature(source.path) == source_signature
+            except OSError:
+                return False
+
+        return current
+
+    def _on_sky_settings_changed(self):
+        self._mask_generation += 1
+        self.app.saveProject()
+
+    def _sky_post_result(self):
+        guard = self._sky_result_guard()
+
+        def post(callback):
+            def deliver():
+                if guard():
+                    callback()
+            QTimer.singleShot(0, self.shell, deliver)
+
+        return post
+
+    def _enqueue_sky_task(self, task_id, title, total, desc, work):
+        guard = self._sky_result_guard()
+        workflow = self.app.workflow
+
+        def run():
+            if guard():
+                with workflow.operation_session():
+                    work()
+
+        return self.shell.enqueue_task(task_id, title, total, desc, run)
+
+    def _saved_sky_mask(self):
+        try:
+            return self.app.workflow.get_sky_mask()
+        except (OSError, ValueError) as error:
+            self.sidebar.skySettings.ui.error.setText(str(error))
+            self.sidebar.skySettings.ui.error.show()
+            return None
+
+    def _show_sky_source(self):
+        source = self.app.workflow.get_sky_reference_file()
+        if source is None:
+            return
+        self.showFile(source, expand_sections=False)
+        canvas = self.shell.canvas_main
+        if canvas.get_denoise_mask() is None:
+            mask = self._saved_sky_mask()
+            if mask is None:
+                from PIL import Image
+                with Image.open(source.path) as image:
+                    mask = np.ones((image.height, image.width), dtype=np.float32)
+            # Previewing a default full-frame mask does not enable optional masking.
+            canvas.set_denoise_mask(mask)
+
+    def _save_sky_mask(self, mask):
+        self.app.workflow.save_sky_mask(mask)
+        self._refresh_sky_processing()
+
+    def _refresh_sky_processing(self):
+        self.clearSourceLookup()
+        self.inputFiles.model.refresh_annotations()
+        self.slotRefreshOutputs()
+        self.updateReadyStates()
 
     # -------------------------------------------------------------------------
     # File View & Selection
@@ -337,6 +454,11 @@ class StarTrailsView(ModeView):
         self.sidebar.update_operations_progress(self.app, current)
 
     def resetProjectView(self):
+        self._mask_generation += 1
+        self._include_foreground = self.app.project.include_foreground
+        if self.mask_controller is not None:
+            self.shell.canvas_main.set_mask_edit_mode(False)
+            self.shell.canvas_main.set_denoise_mask(None)
         self.clearSourceLookup()
         self._reset_preview_toggles()
         self.showFile(None)
@@ -545,6 +667,11 @@ class StarTrailsView(ModeView):
         reload: bool = False,
         expand_sections: bool = True,
     ):
+        if self.mask_controller is not None and self.sidebar.skyCard.is_expanded:
+            if file is not self.app.workflow.get_sky_reference_file():
+                self.sidebar.skyCard.setExpanded(False)
+        if self.mask_controller is not None and not self.sidebar.skyCard.is_expanded:
+            self.shell.canvas_main.set_denoise_mask(None)
         session = self.sourceLookupSession
         if session and file not in [session["basis"], *session["result"].candidates]:
             self.clearSourceLookup()

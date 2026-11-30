@@ -2,12 +2,16 @@
 
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import cv2
+import jsonpickle
 import numpy as np
 from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtCore import QObject
 
-from support import IsolatedTestCase, QtTestCase
+from support import IsolatedTestCase, QtTestCase, qt_app
+from startrails.lib.project_startrails import Project
 from startrails.lib.file import (
     OP_FILL_GAPS,
     OP_FILL_GAPS_MASK,
@@ -55,7 +59,7 @@ class StarTrailsArtifactTests(IsolatedTestCase):
         class FakeFill(Observable):
             suggestOutFileName = staticmethod(FillGaps.suggestOutFileName)
 
-            def fillGaps(self, file, filled, output_mask):
+            def fillGaps(self, file, filled, output_mask, *, sky_mask=None):
                 cv2.imwrite(filled.path, cv2.imread(file.path))
                 cv2.imwrite(output_mask.path, np.zeros((12, 12, 3), dtype=np.uint8))
 
@@ -82,6 +86,71 @@ class StarTrailsArtifactTests(IsolatedTestCase):
 
 
 class StarTrailsViewPreviewTests(QtTestCase):
+    def test_sky_detection_delivers_current_results_and_discards_results_after_project_change(self):
+        ctx = self._build_view()
+        pending = []
+        ctx.shell.enqueue_task = lambda *args: pending.append(args[-1]) or True
+        mask = np.zeros((12, 12), np.float32)
+        mask[:6] = 1
+        ctx.sidebar.skyCard.setExpanded(True)
+        with (
+            patch.object(ctx.app.workflow, "do_detect_sky", return_value=mask),
+            patch.object(ctx.app.workflow, "do_refine_mask", return_value=mask),
+        ):
+            ctx.view.mask_controller.do_detect_sky()
+            pending.pop()()
+            qt_app().processEvents()
+            self.assertIsNotNone(ctx.app.project.sky_mask_path)
+            np.testing.assert_array_equal(ctx.app.workflow.get_sky_mask(), mask)
+            ctx.view.mask_controller.do_detect_sky()
+            pending.pop()()
+            ctx.app.project = Project(projectFile=str(self.root / "replacement.proj_startrails"))
+            qt_app().processEvents()
+        self.assertIsNone(ctx.app.project.sky_mask_path)
+
+    def test_optional_sky_step_persists_mask_and_foreground_choice_and_cleans_up_overlay(self):
+        ctx = self._build_view()
+        self.assertIsNone(ctx.app.project.sky_mask_path)
+        ctx.sidebar.skyCard.setExpanded(True)
+        self.assertIs(ctx.shell.currentFile, ctx.in1)
+        self.assertTrue(ctx.canvas.is_mask_edit_mode())
+        self.assertIsNone(ctx.app.project.sky_mask_path)  # Merely opening the optional step changes no policy.
+        mask = np.zeros((12, 12), np.float32)
+        mask[:6] = 1
+        ctx.canvas.set_denoise_mask(mask)
+        ctx.canvas.mask_changed.emit()
+        self.assertIsNotNone(ctx.app.project.sky_mask_path)
+        self.assertFalse(ctx.app.getOutputFileList())
+        ctx.sidebar.stack.ui.includeForeground.setChecked(False)
+        self.assertFalse(ctx.app.project.include_foreground)
+
+        loaded = jsonpickle.decode(Path(ctx.app.project.projectFile).read_text())
+        self.assertIsNotNone(loaded.sky_mask_path)
+        self.assertFalse(loaded.include_foreground)
+        ctx.app.loadProject(loaded.projectFile)
+        ctx.view.resetProjectView()
+        np.testing.assert_array_equal(ctx.app.workflow.get_sky_mask(), mask)
+        self.assertFalse(ctx.sidebar.stack.ui.includeForeground.isChecked())
+        for reset_mask in (ctx.view.mask_controller.do_clear_mask, ctx.view.mask_controller.do_full_frame_mask):
+            with self.subTest(action=reset_mask.__name__):
+                ctx.canvas.set_denoise_mask(mask)
+                ctx.canvas.mask_changed.emit()
+                reset_mask()
+                self.assertIsNone(ctx.app.project.sky_mask_path)
+                self.assertTrue(ctx.sidebar.stack.ui.run.isEnabled())
+                self.assertFalse(ctx.sidebar.stack.ui.includeForeground.isEnabled())
+                # Even with foreground inclusion off, clearing/full frame must stack every pixel.
+                stacked = ctx.app.doStack(False, lambda *args: None, useGPU=False)
+                np.testing.assert_array_equal(cv2.imread(stacked.path, cv2.IMREAD_UNCHANGED), 60)
+        ctx.canvas.set_denoise_mask(mask)
+        ctx.canvas.mask_changed.emit()
+        ctx.view.slotRemoveFile(ctx.app.getInputFileList()[0])
+        self.assertIsNone(ctx.app.project.sky_mask_path)
+        ctx.sidebar.skyCard.setExpanded(True)
+        ctx.view.teardown()
+        self.assertFalse(ctx.canvas.is_mask_edit_mode())
+        self.assertIsNone(ctx.canvas.get_denoise_mask())
+
     def _build_view(self):
         app = self.make_app()
         in1_path = _write_solid_image(self.root / "in1.tif", 30)
@@ -108,7 +177,10 @@ class StarTrailsViewPreviewTests(QtTestCase):
         self.addCleanup(canvas.deleteLater)
         self.addCleanup(label.deleteLater)
 
-        shell = SimpleNamespace(canvas_main=canvas, label_imageName=label, currentFile=None)
+        shell = QObject()
+        shell.canvas_main = canvas
+        shell.label_imageName = label
+        shell.currentFile = None
         view = StarTrailsView(app, shell)
         sidebar = view.build_sidebar(host)
         view.bind()

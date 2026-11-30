@@ -7,6 +7,7 @@ import psutil
 import numpy
 
 from startrails.lib.artifacts import ArtifactTransaction
+from startrails.lib.denoise.mask import MaskHandler
 from startrails.lib.util import applyMask, imwrite, Observable
 from startrails.lib.file import OUTPUT_STEMS_BY_OPERATION, InputFile, OutputFile
 from startrails.lib.startrails.source_map import save_source_map, snapshot_sources, source_dtype
@@ -48,7 +49,9 @@ class StackImages(Observable):
             outImage = np.asnumpy(outImage)
         return outImage
 
-    def stack(self, srcFiles: List[InputFile], outfile: OutputFile, applyMasks=False, fade=False, fadeGradient=None, batchSize=None):
+    def stack(self, srcFiles: List[InputFile], outfile: OutputFile, applyMasks=False, fade=False, fadeGradient=None,
+              batchSize=None, *, sky_mask=None, include_foreground=True):
+        """Maximum-stack inputs, optionally clipping streak removal and foreground to a sky region."""
         if not srcFiles:
             raise ValueError("Include at least one input image in the stack.")
         batchSize = self.defaultBatchSize if batchSize is None else max(1, int(batchSize))
@@ -65,9 +68,10 @@ class StackImages(Observable):
             snapshot.streaksManualMasks = [numpy.array(mask, copy=True) for mask in file.streaksManualMasks]
             inputs.append(snapshot)
         fadeGradient = list(fadeGradient) if fadeGradient is not None else None
+        sky_mask = numpy.array(sky_mask, copy=True) if sky_mask is not None else None
 
         def processFile(file, idx):
-            return self.preprocessImage(file, applyMasks, fade, fadeGradient, idx)
+            return self.preprocessImage(file, applyMasks, fade, fadeGradient, idx, sky_mask, include_foreground)
 
         max_workers = min(32, (os.cpu_count() or 1) + 4)
         completedCount = 0
@@ -113,6 +117,7 @@ class StackImages(Observable):
                 source_map_name = save_source_map(outfile, owners, sources, {
                     "apply_masks": bool(applyMasks), "fade": bool(fade),
                     "fade_gradient": fadeGradient, "tie_break": "first_source_in_stack_order",
+                    "sky_masked": sky_mask is not None, "include_foreground": include_foreground,
                 }, transaction=transaction, stack_path=staged_image)
                 transaction.commit()
                 outfile.sourceMap = source_map_name
@@ -122,10 +127,11 @@ class StackImages(Observable):
             if self.useGPU:
                 free_cupy_memory()
 
-    def preprocessImage(self, file: InputFile, applyMasks, fade, fadeGradient, idx):
+    def preprocessImage(self, file: InputFile, applyMasks, fade, fadeGradient, idx, sky_mask, include_foreground):
         img = cv2.imread(file.path, cv2.IMREAD_UNCHANGED)
         if img is None:
             raise ValueError(f"Failed to load image: {file.path}")
+        sky = MaskHandler.binary_region(sky_mask, img.shape[:2]) if sky_mask is not None else None
         
         masks = None
         if applyMasks:
@@ -133,7 +139,10 @@ class StackImages(Observable):
 
         # optionally apply masks
         if not masks is None:
-            img = applyMask(img, masks)
+            img = applyMask(img, masks, region_mask=sky)
+
+        if sky is not None and not include_foreground:
+            img[~sky] = 0
 
         # optionally adjust exposure for fade
         if fade and fadeGradient[idx] != 1:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 import os
+import numpy as np
+from PIL import Image
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 
@@ -19,17 +21,20 @@ from startrails.lib.file import (
     canonical_output,
 )
 from startrails.lib.startrails.source_map import locate_sources, output_sidecar, relative_path, signature
+from startrails.lib.artifacts import ArtifactTransaction
+from startrails.lib.denoise.mask import MaskHandler
 from startrails.op.startrails.export_masked_images import ExportMaskedImages
 from startrails.op.startrails.export_streaks_training import ExportStreaksDetectTraining
 from startrails.op.startrails.stack_images import StackImages
 from startrails.workflow.base import Workflow
+from startrails.workflow.masking import SkyMaskingWorkflowMixin
 
 if TYPE_CHECKING:
     from startrails.app import App
     from startrails.lib.project_startrails import Project
 
 
-class StarTrailsWorkflow(Workflow):
+class StarTrailsWorkflow(Workflow, SkyMaskingWorkflowMixin):
     """Workflow controller for the classic StarTrails stacking pipeline."""
 
     @property
@@ -39,6 +44,62 @@ class StarTrailsWorkflow(Workflow):
     @property
     def project(self) -> Project:
         return self.app.project
+
+    def get_sky_reference_file(self) -> Optional[InputFile]:
+        project = self.project
+        if project.sky_reference_id is not None:
+            return next((file for file in project.rawInputFiles if file.sourceId == project.sky_reference_id), None)
+        return project.rawInputFiles[0] if project.rawInputFiles else None
+
+    def get_sky_mask(self) -> Optional[np.ndarray]:
+        if self.project.sky_mask_path is None:
+            return None
+        reference = self.get_sky_reference_file()
+        if reference is None:
+            raise ValueError("The sky mask reference image is no longer in this project. Define the sky again.")
+        mask = MaskHandler.load_mask(self.project.get_output_dir() / self.project.sky_mask_path)
+        with Image.open(reference.path) as image:
+            MaskHandler.binary_region(mask, (image.height, image.width))
+        return mask
+
+    def _processing_sky_mask(self) -> Optional[np.ndarray]:
+        mask = self.get_sky_mask()
+        if mask is not None:
+            sky = MaskHandler.binary_region(mask, mask.shape)
+            if not sky.any() or sky.all():
+                return None
+        return mask
+
+    def save_sky_mask(self, mask: np.ndarray) -> None:
+        reference = self.get_sky_reference_file()
+        if reference is None:
+            raise ValueError("Add input images before defining the sky.")
+        with Image.open(reference.path) as image:
+            sky = MaskHandler.binary_region(mask, (image.height, image.width))
+        path = self.project.get_output_dir() / "sky_mask.png"
+        if sky.any() and not sky.all():
+            with ArtifactTransaction() as transaction:
+                MaskHandler.save_mask(mask, transaction.stage(path))
+                transaction.commit()
+            self.project.sky_mask_path = path.name
+        else:
+            # Clear and Full Frame both remove the processing restriction.
+            self.project.sky_mask_path = None
+        self.project.sky_reference_id = reference.sourceId
+        self.project.invalidate_sky_processing(clear_detections=True)
+        self.save_project()
+
+    def _guard_operation(self, operation) -> None:
+        project = self.project
+        revision = project.processing_revision
+        operation.cancel_check = lambda: project is not self.app.project or revision != project.processing_revision
+
+    def _clear_sky_reference(self) -> None:
+        had_mask = self.project.sky_mask_path is not None
+        self.project.sky_mask_path = None
+        self.project.sky_reference_id = None
+        if had_mask:
+            self.project.invalidate_sky_processing(clear_detections=True)
 
     # -------------------------------------------------------------------------
     # Input file operations
@@ -53,6 +114,7 @@ class StarTrailsWorkflow(Workflow):
 
     def clearInputFileList(self) -> None:
         self.project.rawInputFiles = []
+        self._clear_sky_reference()
         self.save_project()
 
     clear_input_file_list = clearInputFileList
@@ -78,6 +140,7 @@ class StarTrailsWorkflow(Workflow):
 
         if clear:
             self.project.rawInputFiles = []
+            self._clear_sky_reference()
         self.project.rawInputFiles.extend(added)
         self.sortInputFiles()
 
@@ -109,6 +172,8 @@ class StarTrailsWorkflow(Workflow):
 
     def removeInputFile(self, file: InputFile) -> None:
         self.project.rawInputFiles.remove(file)
+        if self.project.sky_reference_id == file.sourceId:
+            self._clear_sky_reference()
         self.save_project()
 
     remove_input_file = removeInputFile
@@ -210,6 +275,8 @@ class StarTrailsWorkflow(Workflow):
         useGPU=True,
     ) -> OutputFile:
         stackImages = StackImages(useGPU)
+        self._guard_operation(stackImages)
+        sky_mask = self._processing_sky_mask()
         filteredInputFiles = self.project.stack_input_files()
         if not filteredInputFiles:
             raise ValueError("Include at least one input image in the stack.")
@@ -236,6 +303,8 @@ class StarTrailsWorkflow(Workflow):
                 fade,
                 fadeGradient=fadeGradient,
                 batchSize=batchSize,
+                sky_mask=sky_mask,
+                include_foreground=self.project.include_foreground,
             )
         finally:
             self.app.activeOperation = None
@@ -255,13 +324,18 @@ class StarTrailsWorkflow(Workflow):
     do_stack = doStack
 
     def doDetectStreaks(self, progressBar, useGPU, confThreshold, mergeMethod, mergeThreshold) -> None:
+        sky_mask = self._processing_sky_mask()
         import startrails.app as app_module
         dsm_module = getattr(app_module, "dsm", getattr(self.app, "dsm", dsm))
         detectStreaks = dsm_module.DetectStreaks(useGPU)
+        self._guard_operation(detectStreaks)
         detectStreaks.addObserver(progressBar)
         self.app.activeOperation = detectStreaks
         try:
-            detectStreaks.detectStreaks(self.getInputFileList(), confThreshold, mergeMethod, mergeThreshold)
+            detectStreaks.detectStreaks(
+                self.getInputFileList(), confThreshold, mergeMethod, mergeThreshold,
+                sky_mask=sky_mask,
+            )
         finally:
             self.app.activeOperation = None
             detectStreaks.removeObserver(progressBar)
@@ -341,10 +415,12 @@ class StarTrailsWorkflow(Workflow):
     do_export_masked_images = doExportMaskedImages
 
     def doFillGaps(self, file: OutputFile, progressBar) -> OutputFile:
+        sky_mask = self._processing_sky_mask()
         import startrails.app as app_module
         fgm_module = getattr(app_module, "fgm", getattr(self.app, "fgm", fgm))
         basis_signature = signature(file.path)
         fillGaps = fgm_module.FillGaps()
+        self._guard_operation(fillGaps)
         fillGaps.addObserver(progressBar)
         outDir = str(self.project.get_output_dir())
         os.makedirs(outDir, exist_ok=True)
@@ -359,7 +435,7 @@ class StarTrailsWorkflow(Workflow):
         )
         self.app.activeOperation = fillGaps
         try:
-            fillGaps.fillGaps(file, fileFillGaps, fileFillGapsMask)
+            fillGaps.fillGaps(file, fileFillGaps, fileFillGapsMask, sky_mask=sky_mask)
         finally:
             self.app.activeOperation = None
             fillGaps.removeObserver(progressBar)

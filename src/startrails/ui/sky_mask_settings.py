@@ -1,4 +1,4 @@
-"""Reusable Step 1: Define Sky Region settings widget shared between Denoise and Split modes."""
+"""Reusable Define Sky Region settings shared by the image-processing workflows."""
 
 from __future__ import annotations
 

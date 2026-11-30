@@ -13,6 +13,11 @@ from startrails.lib.file import InputFile, OutputFile, Unpickle
 from startrails.lib.project_type import get_project_output_dir
 from startrails.lib.startrails.defaults import DEFAULT_PROJECT_FILENAME, STARTRAILS_DEFAULTS
 
+_SKY_SETTING_NAMES: Final[tuple[str, ...]] = (
+    "include_foreground", "auto_mask_model", "auto_mask_path",
+    "mask_search_radius", "mask_erosion_pixels", "mask_foliage_protection",
+)
+
 # Persisted Project field names mapped to their authoritative defaults.
 _PERSISTED_SETTING_DEFAULTS: Final[dict[str, str]] = {
     "sortBy": "sort_by",
@@ -22,6 +27,7 @@ _PERSISTED_SETTING_DEFAULTS: Final[dict[str, str]] = {
     "batchSize": "batch_size",
     "useGPU": "use_gpu",
     "streaksRemoved": "streaks_removed",
+    **{name: name for name in _SKY_SETTING_NAMES},
 }
 
 _EMPTY_STRING_SETTINGS: Final[frozenset[str]] = frozenset({"sortBy", "sortOrder"})
@@ -76,6 +82,11 @@ class Project(Unpickle):
         self.streaksRemoved = streaksRemoved
         self.applied_corrections: int = 0
         self.applied_corrections_signature: Optional[str] = EMPTY_CORRECTIONS_SIGNATURE
+        for name in _SKY_SETTING_NAMES:
+            setattr(self, name, getattr(STARTRAILS_DEFAULTS, name))
+        self.sky_mask_path: Optional[str] = None
+        self.sky_reference_id: Optional[str] = None
+        self.processing_revision = 0
 
     def __setstate__(self, state: dict) -> None:
         super().__setstate__(state)
@@ -90,6 +101,10 @@ class Project(Unpickle):
             if value is None or (field_name in _EMPTY_STRING_SETTINGS and value == ""):
                 setattr(self, field_name, getattr(STARTRAILS_DEFAULTS, default_name))
 
+        for name, default in (("sky_mask_path", None), ("sky_reference_id", None), ("processing_revision", 0)):
+            if not hasattr(self, name):
+                setattr(self, name, default)
+
         applied = getattr(self, "applied_corrections", None)
         if not isinstance(applied, int) or isinstance(applied, bool) or applied < 0:
             self.applied_corrections = 0
@@ -103,6 +118,14 @@ class Project(Unpickle):
     def get_output_dir(self) -> Path:
         """Resolve the authoritative output directory for this project."""
         return get_project_output_dir(self.projectFile)
+
+    def invalidate_sky_processing(self, *, clear_detections: bool) -> None:
+        """Drop results that used an older sky policy, retaining files and manual corrections."""
+        self.processing_revision += 1
+        self.outputFiles = []
+        if clear_detections:
+            for file in self.rawInputFiles:
+                file.streaksMasks = []
 
     def stack_input_files(self) -> List[InputFile]:
         """Return the inputs included in stacking, in project order."""

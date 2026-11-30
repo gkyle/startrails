@@ -57,6 +57,14 @@ class StartrailsSettings:
     use_gpu: bool = DEFAULT_USE_GPU
     streaks_removed: Optional[bool] = None
 
+    # Sky masking is optional for fixed-camera star trail sequences.
+    include_foreground: bool = True
+    auto_mask_model: str = "nightstack"
+    auto_mask_path: Optional[str] = None
+    mask_search_radius: Optional[int] = None
+    mask_erosion_pixels: int = 5
+    mask_foliage_protection: bool = True
+
     # Streak detection defaults
     conf_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD
     merge_threshold: float = DEFAULT_MERGE_THRESHOLD

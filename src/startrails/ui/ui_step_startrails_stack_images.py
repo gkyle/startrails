@@ -32,6 +32,12 @@ class Ui_StackSettings(object):
         self.layout.setSpacing(6)
         self.layout.setObjectName(u"layout")
         self.layout.setContentsMargins(0, 0, 0, 0)
+        self.includeForeground = QCheckBox(StackSettings)
+        self.includeForeground.setObjectName(u"includeForeground")
+        self.includeForeground.setChecked(True)
+
+        self.layout.addWidget(self.includeForeground)
+
         self.fields = QGridLayout()
         self.fields.setSpacing(8)
         self.fields.setObjectName(u"fields")
@@ -256,6 +262,10 @@ class Ui_StackSettings(object):
     # setupUi
 
     def retranslateUi(self, StackSettings):
+        self.includeForeground.setText(QCoreApplication.translate("StackSettings", u"Include foreground", None))
+#if QT_CONFIG(tooltip)
+        self.includeForeground.setToolTip(QCoreApplication.translate("StackSettings", u"When sky masking is enabled, include the foreground in the maximum stack. Turn off to leave pixels outside the sky mask black.", None))
+#endif // QT_CONFIG(tooltip)
         self.methodLabel.setText(QCoreApplication.translate("StackSettings", u"Method", None))
         self.method.setText(QCoreApplication.translate("StackSettings", u"Lighten", None))
         self.streaksLabel.setText(QCoreApplication.translate("StackSettings", u"Streaks", None))

@@ -23,6 +23,22 @@ from .ui_step_startrails_detect_streaks import Ui_DetectSettings
 from .ui_step_startrails_fill_gaps import Ui_FillSettings
 from .ui_step_startrails_review_detections import Ui_ReviewSettings
 from .ui_step_startrails_stack_images import Ui_StackSettings
+from .ui_step_startrails_sky import Ui_StartrailsSkySettings
+
+
+class SkySettings(QWidget):
+    """Optional sky-mask settings using the shared detection and brush controls."""
+
+    def __init__(self, app, parent=None):
+        super().__init__(parent)
+        self.app = app
+        self.ui = Ui_StartrailsSkySettings()
+        self.ui.setupUi(self)
+        self.ui.maskSettings.app = app
+        self.reset()
+
+    def reset(self):
+        self.ui.maskSettings.reset()
 
 
 class DetectSettings(QWidget):
@@ -206,6 +222,8 @@ class StackSettings(QWidget):
         self.ui.fadeAmount.valueChanged.connect(self._on_setting_changed)
         self.ui.batchSize.valueChanged.connect(self._on_setting_changed)
         self.ui.useGPU.toggled.connect(self._on_setting_changed)
+        if hasattr(self.ui, "includeForeground"):
+            self.ui.includeForeground.toggled.connect(self._on_setting_changed)
         if hasattr(self.ui, "streaks"):
             if hasattr(self.ui.streaks, "currentIndexChanged"):
                 self.ui.streaks.currentIndexChanged.connect(self._on_setting_changed)
@@ -225,12 +243,18 @@ class StackSettings(QWidget):
         project.fadeAmount = self.ui.fadeAmount.value()
         project.batchSize = self.ui.batchSize.value()
         project.useGPU = self.ui.useGPU.isChecked()
+        if hasattr(self.ui, "includeForeground"):
+            project.include_foreground = self.ui.includeForeground.isChecked()
         if hasattr(self.ui, "streaks") and self.ui.streaks is not None and self._has_masks:
             project.streaksRemoved = (self.ui.streaks.currentIndex() == STREAKS_REMOVE_INDEX)
 
     def set_from_project(self):
         project = getattr(self.app, "project", None)
         source = project if project is not None else Project()
+        if hasattr(self.ui, "includeForeground"):
+            with QSignalBlocker(self.ui.includeForeground):
+                self.ui.includeForeground.setChecked(source.include_foreground)
+            self.ui.includeForeground.setEnabled(source.sky_mask_path is not None)
 
         with QSignalBlocker(self.ui.fade):
             self.ui.fade.setCurrentIndex(int(source.fadeMode))

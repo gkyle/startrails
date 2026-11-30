@@ -21,7 +21,46 @@ class IdentityGapModel(torch.nn.Module):
         return pixels, torch.zeros_like(pixels[:, 0])
 
 
+class PaintGapModel(torch.nn.Module):
+    def forward(self, pixels):
+        return torch.ones_like(pixels), torch.ones_like(pixels[:, 0])
+
+
 class FillGapsTests(IsolatedTestCase):
+    def test_gap_filling_changes_only_sky_including_holes_and_empty_masks(self):
+        with (
+            patch("startrails.op.startrails.fill_gaps.UNet", return_value=PaintGapModel()),
+            patch("startrails.op.startrails.fill_gaps.torch.load", return_value={}),
+            patch("startrails.op.startrails.fill_gaps.resolve_torch_device", return_value=torch.device("cpu")),
+        ):
+            filler = FillGaps()
+        source = self.root / "source.tif"
+        pixels = np.full((7, 9, 3), 100, np.uint16)
+        self.assertTrue(cv2.imwrite(str(source), pixels))
+        region = np.zeros((7, 9), np.float32)
+        region[:4] = 1
+        region[1, 1] = 0
+        for sky in (region, np.zeros_like(region)):
+            with self.subTest(empty=not sky.any()):
+                filled, mask = filler.fillGaps(
+                    OutputFile(source.name, str(source)),
+                    OutputFile("filled.tif", str(self.root / "filled.tif")),
+                    OutputFile("mask.tif", str(self.root / "mask.tif")),
+                    sky_mask=sky,
+                )
+                expected = pixels.copy()
+                expected[sky > 0] = 65535
+                np.testing.assert_array_equal(filled, expected)
+                np.testing.assert_array_equal(mask[sky == 0], 0)
+                np.testing.assert_array_equal(mask[sky > 0], 65535)
+        with self.assertRaisesRegex(ValueError, "dimensions must match"):
+            filler.fillGaps(
+                OutputFile(source.name, str(source)),
+                OutputFile("filled.tif", str(self.root / "filled.tif")),
+                OutputFile("mask.tif", str(self.root / "mask.tif")),
+                sky_mask=np.ones((6, 9), np.float32),
+            )
+
     def test_real_model_fills_partial_edges_and_small_images(self):
         # Keep the real encoder/decoder shape constraints, with deterministic
         # predictions: mid-gray pixels and a mask that selects every prediction.

@@ -21,6 +21,7 @@ from sahi.slicing import slice_image
 
 from startrails.lib.util import Observable
 from startrails.lib.file import InputFile
+from startrails.lib.denoise.mask import MaskHandler
 from startrails.lib.gpu import resolve_torch_device
 from startrails.paths import APPLICATION_DIR
 
@@ -62,10 +63,10 @@ class DetectStreaks(Observable):
         logger.info("Loading streak detector on %s from %s", self.device, model_path)
         self.model = YOLO(model_path, task="obb")
 
-    def detectStreaks(self, srcFiles: List[InputFile], confThreshold, mergeMethod, mergeThreshold):
+    def detectStreaks(self, srcFiles: List[InputFile], confThreshold, mergeMethod, mergeThreshold, *, sky_mask=None):
 
         def processFile(file: InputFile):
-            return self.detectStreaksInImage(file, confThreshold, mergeMethod, mergeThreshold)
+            return self.detectStreaksInImage(file, confThreshold, mergeMethod, mergeThreshold, sky_mask=sky_mask)
 
         completed = 0
         showIncrement = 20
@@ -118,13 +119,22 @@ class DetectStreaks(Observable):
     # - Uses YOLO model batched processing
     # - Does not build / use expensive masks when not needed
 
-    def detectStreaksInImage(self, file: InputFile, confThreshold: float, postProcessMethod: str, mergeThreshold: float) -> InputFile:
+    def detectStreaksInImage(self, file: InputFile, confThreshold: float, postProcessMethod: str,
+                             mergeThreshold: float, *, sky_mask=None) -> InputFile:
         started = time.monotonic()
         try:
             if self.shouldInterrupt():
                 raise CancelledError()
             logger.info("Detecting streaks in %s", file.path)
             img = cv2.imread(file.path)
+            if img is None:
+                raise ValueError(f"Failed to load image: {file.path}")
+            sky = MaskHandler.binary_region(sky_mask, img.shape[:2]) if sky_mask is not None else None
+            if sky is not None:
+                img[~sky] = 0
+                if not sky.any():
+                    file.streaksMasks = []
+                    return file
             BORDER = ROI_SIZE // 4
             img = cv2.copyMakeBorder(img, BORDER, BORDER, BORDER, BORDER, cv2.BORDER_CONSTANT, value=[0, 0, 0])
 
@@ -170,7 +180,8 @@ class DetectStreaks(Observable):
             processedObjectPredictions = postprocess(objectPredictions)
             if self.shouldInterrupt():
                 raise CancelledError()
-            file.streaksMasks = processResults(processedObjectPredictions, BORDER)
+            masks = processResults(processedObjectPredictions, BORDER)
+            file.streaksMasks = MaskHandler.clip_polygons(masks, sky) if sky is not None else masks
             logger.info(
                 "Detected %d streaks in %s (%.2f s)",
                 len(file.streaksMasks), file.path, time.monotonic() - started,

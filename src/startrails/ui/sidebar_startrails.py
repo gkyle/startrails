@@ -5,7 +5,9 @@ from startrails.lib.file import OutputFile, filled_output, preferred_stacked_out
 from startrails.lib.project_startrails import Project
 from .file_manager import FileSection
 from .steps import StepCard
-from .steps_startrails import DetectSettings, ReviewSettings, StackSettings, FillSettings, AdditionalToolsSettings
+from .steps_startrails import (
+    DetectSettings, ReviewSettings, StackSettings, FillSettings, AdditionalToolsSettings, SkySettings,
+)
 from .theme import system_theme
 
 
@@ -31,10 +33,10 @@ class Sidebar(QWidget):
             if hasattr(self.tools, "ui"):
                 self.tools.ui.showDeletedMasks = getattr(self.review.ui, "showDeletedMasks", None)
             self.exports = self.tools
-            self.detectCard = StepCard("Detect Streaks", self.detect, 1, expanded=True, ui=ui, prefix="stepDetect")
-            self.stackCard = StepCard("Stack Images", self.stack, 2, ui=ui, prefix="stepStack")
-            self.reviewCard = StepCard("Review and Correct", self.review, 3, ui=ui, prefix="stepReview")
-            self.fillCard = StepCard("Fill Gaps", self.fill, 4, ui=ui, prefix="stepFill")
+            self.detectCard = StepCard("Detect Streaks", self.detect, 2, expanded=True, ui=ui, prefix="stepDetect")
+            self.stackCard = StepCard("Stack Images", self.stack, 3, ui=ui, prefix="stepStack")
+            self.reviewCard = StepCard("Review and Correct", self.review, 4, ui=ui, prefix="stepReview")
+            self.fillCard = StepCard("Fill Gaps", self.fill, 5, ui=ui, prefix="stepFill")
             self.toolsCard = StepCard("Contribute and Export", self.tools, ui=ui, prefix="additionalTools")
             self.exportCard = self.toolsCard
             self.update_operations_progress(app)
@@ -55,10 +57,10 @@ class Sidebar(QWidget):
             if hasattr(self.tools, "ui"):
                 self.tools.ui.showDeletedMasks = getattr(self.review.ui, "showDeletedMasks", None)
             self.exports = self.tools
-            self.detectCard = StepCard("Detect Streaks", self.detect, 1, expanded=True)
-            self.stackCard = StepCard("Stack Images", self.stack, 2)
-            self.reviewCard = StepCard("Review and Correct", self.review, 3)
-            self.fillCard = StepCard("Fill Gaps", self.fill, 4)
+            self.detectCard = StepCard("Detect Streaks", self.detect, 2, expanded=True)
+            self.stackCard = StepCard("Stack Images", self.stack, 3)
+            self.reviewCard = StepCard("Review and Correct", self.review, 4)
+            self.fillCard = StepCard("Fill Gaps", self.fill, 5)
             self.toolsCard = StepCard("Contribute and Export", self.tools)
             self.toolsCard.setSubtitle("Export artifacts")
             self.exportCard = self.toolsCard
@@ -69,7 +71,12 @@ class Sidebar(QWidget):
             self.ui.toolsLayout.addWidget(self.toolsCard)
             self.update_operations_progress(app)
 
-        self._step_cards = (self.detectCard, self.stackCard, self.reviewCard,
+        self.sky = SkySettings(app)
+        self.skySettings = self.sky.ui.maskSettings
+        self.skyCard = StepCard("Define Sky Region", self.sky, 1)
+        self.skyCard.setSubtitle("Optional")
+        self.ui.skyLayout.addWidget(self.skyCard)
+        self._step_cards = (self.skyCard, self.detectCard, self.stackCard, self.reviewCard,
                             self.fillCard, self.toolsCard)
         for card in self._step_cards:
             card.expanded.connect(lambda card=card: self._collapse_other_steps(card))
@@ -85,6 +92,9 @@ class Sidebar(QWidget):
 
     def init_app(self, app):
         self.app = app
+        self.sky.app = app
+        self.skySettings.app = app
+        self.sky.reset()
         if hasattr(self, "detect") and self.detect is not None:
             self.detect.app = app
             self.detect.reset()
@@ -110,6 +120,7 @@ class Sidebar(QWidget):
         self.refresh_review_counts()
 
     def reset_settings(self):
+        self.sky.reset()
         self.detect.reset()
         self.review.reset()
         self.stack.reset()
@@ -143,6 +154,14 @@ class Sidebar(QWidget):
             self.detectCard.setStatus("ready", "Ready to detect streaks")
 
         project = app.project if app is not None else Project()
+        if hasattr(self, "skyCard"):
+            self.skySettings.refresh_inputs(has_source=has_inputs)
+            status = "done" if project.sky_mask_path is not None else "ready"
+            subtitle = "Sky mask enabled" if status == "done" else "Optional"
+            self.skyCard.setStatus(
+                status if has_inputs else "locked", subtitle if has_inputs else "Add input files to begin",
+            )
+            self.stack.ui.includeForeground.setEnabled(project.sky_mask_path is not None)
         has_pending = project.corrections_pending()
         corrections_count = project.corrections_count()
         applied_corrections = project.applied_corrections
@@ -185,6 +204,9 @@ class Sidebar(QWidget):
         else:
             self.fillCard.setStatus("locked", "Stack images to fill gaps")
 
-        completed = sum(1 for flag in (has_masks, has_stacked and has_masks, has_stacked, has_filled) if flag)
+        completed = sum(1 for flag in (
+            project.sky_mask_path is not None,
+            has_masks, has_stacked and has_masks, has_stacked, has_filled,
+        ) if flag)
         self.ui.operationsProgress.setValue(completed)
-        self.ui.operationsProgressLabel.setText(f"{completed} of 4 steps complete")
+        self.ui.operationsProgressLabel.setText(f"{completed} of 5 steps complete")

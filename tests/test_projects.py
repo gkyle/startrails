@@ -512,6 +512,8 @@ class ProjectTests(IsolatedTestCase):
         self.assertEqual(project.batchSize, 0)
         self.assertFalse(project.useGPU)
         self.assertFalse(project.streaksRemoved)
+        self.assertTrue(project.include_foreground)
+        self.assertIsNone(project.sky_mask_path)
         self.assertEqual(project.applied_corrections, 0)
         self.assertEqual(project.applied_corrections_signature, EMPTY_CORRECTIONS_SIGNATURE)
         self.assertFalse(project.corrections_pending())

@@ -74,7 +74,7 @@ class SourceMapTests(IsolatedTestCase):
                     str(Path(directory) / "startrails-final-mask.tif"),
                 )
 
-            def fillGaps(self, file, filled, output_mask):
+            def fillGaps(self, file, filled, output_mask, *, sky_mask=None):
                 cv2.imwrite(filled.path, cv2.imread(file.path))
                 cv2.imwrite(output_mask.path, mask)
 
@@ -89,6 +89,32 @@ class SourceMapTests(IsolatedTestCase):
             return app.doFillGaps(basis, lambda *args: None)
         finally:
             app_module.fgm = original
+
+    def test_sky_mask_limits_streak_removal_and_optional_foreground_with_provenance(self):
+        first = self.input(np.full((8, 8, 3), 100, np.uint16))
+        second = self.input(np.full((8, 8, 3), 200, np.uint16))
+        polygon = np.array([[0, 0], [3, 0], [3, 7], [0, 7]])
+        first.streaksMasks = [polygon]
+        second.streaksManualMasks = [polygon]
+        sky = np.zeros((8, 8), np.float32)
+        sky[:4] = 1
+        sky[1, 1] = 0  # A foreground hole must survive a polygon spanning the horizon.
+        for include in (True, False):
+            with self.subTest(include_foreground=include):
+                output, owners, data = self.stack(
+                    applyMasks=True, sky_mask=sky, include_foreground=include,
+                )
+                expected = np.full((8, 8, 3), 200, np.uint16)
+                expected[:4, :4] = 0
+                expected[1, 1] = 200
+                if not include:
+                    expected[sky == 0] = 0
+                np.testing.assert_array_equal(cv2.imread(output.path, cv2.IMREAD_UNCHANGED), expected)
+                self.assertEqual(locate_sources(output, self.files, 6, 2).candidates, [second])
+                if include:
+                    self.assertEqual(locate_sources(output, self.files, 1, 6, radius=0).candidates, [second])
+                else:
+                    self.assertFalse(locate_sources(output, self.files, 1, 6, radius=0).candidates)
 
     def test_channel_winners_equal_stack_and_are_batch_order_independent(self):
         rng = np.random.default_rng(17)
