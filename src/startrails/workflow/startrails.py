@@ -477,7 +477,9 @@ class StarTrailsWorkflow(Workflow, SkyMaskingWorkflowMixin):
         exportMaskedImages.addObserver(progressBar)
         self.app.activeOperation = exportMaskedImages
         try:
-            exportMaskedImages.exportMaskedImages(self.getInputFileList(), outDir)
+            exportMaskedImages.exportMaskedImages(
+                self.getInputFileList(), outDir, region_mask=self._processing_sky_mask(),
+            )
         finally:
             self.app.activeOperation = None
             exportMaskedImages.removeObserver(progressBar)

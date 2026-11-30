@@ -10,6 +10,7 @@ import torch
 
 from support import IsolatedTestCase
 from startrails.op.startrails.detect_streaks import DetectStreaks, StreaksPredictor
+from startrails.op.startrails.export_masked_images import ExportMaskedImages
 from startrails.lib.file import InputFile
 
 
@@ -73,6 +74,21 @@ class PredictionBatchTests(IsolatedTestCase):
                 sky_mask=np.ones((8, 8), np.float32),
             )
         self.assertEqual(frame.streaksMasks, [])
+
+    def test_mask_export_preserves_foreground_holes_outside_sky(self):
+        path = self.root / "hole-input.png"
+        self.assertTrue(cv2.imwrite(str(path), np.full((8, 8, 3), 170, np.uint8)))
+        frame = InputFile(path.name, str(path))
+        frame.streaksMasks = [np.array([[0, 0], [7, 0], [7, 7], [0, 7]])]
+        sky = np.ones((8, 8), dtype=np.bool_)
+        sky[2, 2] = False
+
+        exporter = ExportMaskedImages()
+        exporter.exportMaskedImage(frame, str(self.root), region_mask=sky)
+
+        exported = cv2.imread(str(self.root / "masked_hole-input.png"), cv2.IMREAD_UNCHANGED)
+        self.assertEqual(exported[2, 2].tolist(), [170, 170, 170])
+        self.assertEqual(exported[1, 1].tolist(), [0, 0, 0])
 
     def make_detector(self):
         with patch("startrails.op.startrails.detect_streaks.YOLO"):
