@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from functools import partial
+from concurrent.futures import CancelledError
 import os
 from typing import TYPE_CHECKING, Any, Optional
 import numpy as np
@@ -28,6 +29,9 @@ from startrails.ui.views.base import ModeView
 if TYPE_CHECKING:
     from startrails.app import App
     from startrails.ui.ui_wrap import Ui_AppWindow
+
+
+FOREGROUND_SWAP_DEBOUNCE_MS = 100
 
 
 class StarTrailsView(ModeView):
@@ -62,6 +66,9 @@ class StarTrailsView(ModeView):
         self._disposed = False
         self._include_foreground = app.project.include_foreground
         self._foreground_reference_id = app.project.foreground_reference_id
+        self._foreground_swap_timer = QTimer(self)
+        self._foreground_swap_timer.setSingleShot(True)
+        self._foreground_swap_timer.timeout.connect(self._swap_foreground)
 
     def _from_shell(self, name: str) -> Any:
         shell = getattr(self, "shell", None)
@@ -294,6 +301,7 @@ class StarTrailsView(ModeView):
 
     def teardown(self) -> None:
         self._disposed = True
+        self._foreground_swap_timer.stop()
         if self.mask_controller is not None:
             self.mask_controller.teardown()
         self.clearSourceLookup()
@@ -304,13 +312,56 @@ class StarTrailsView(ModeView):
     def _on_stack_settings_changed(self):
         include = self.app.project.include_foreground
         reference_id = self.app.project.foreground_reference_id
-        if include != self._include_foreground or reference_id != self._foreground_reference_id:
-            self._include_foreground = include
-            self._foreground_reference_id = reference_id
+        if include != self._include_foreground:
+            self._foreground_swap_timer.stop()
             self.app.project.invalidate_sky_processing(clear_detections=False)
             self.slotRefreshOutputs()
+        elif reference_id != self._foreground_reference_id and not include:
+            # Foreground choices must not cancel an in-progress sky reduction.
+            self.clearSourceLookup()
+            self._foreground_swap_timer.start(FOREGROUND_SWAP_DEBOUNCE_MS)
+        self._include_foreground = include
+        self._foreground_reference_id = reference_id
         if hasattr(self.app, "saveProject"):
             self.app.saveProject()
+
+    def _swap_foreground(self):
+        project = self.app.project
+        if self._disposed or project.include_foreground or project.sky_mask_path is None:
+            return
+        if (not any(file.operation in STACKED_OPERATIONS for file in project.outputFiles)
+                and self.app.activeOperation is None):
+            return
+        workflow = self.app.workflow
+        revision = project.processing_revision
+        reference_id = project.foreground_reference_id
+
+        def work():
+            result = None
+            try:
+                if (self._disposed or project is not self.app.project or revision != project.processing_revision
+                        or reference_id != project.foreground_reference_id):
+                    raise CancelledError()
+                progress = ProgressBarUpdater(
+                    getattr(self.shell, "progressBar", None), getattr(self.shell, "label_progressBar", None),
+                    total=1, desc="Updating foreground...",
+                )
+                result = workflow.do_replace_foreground(progress.tick)
+            finally:
+                def finished():
+                    if self._disposed or project is not self.app.project:
+                        return
+                    if revision != project.processing_revision or reference_id != project.foreground_reference_id:
+                        self._foreground_swap_timer.start(FOREGROUND_SWAP_DEBOUNCE_MS)
+                    elif result is not None:
+                        current = getattr(self.shell, "currentFile", None)
+                        focus = current if current in project.outputFiles else result
+                        getSignals().drawOutputFileList.emit(focus)
+                QTimer.singleShot(0, self.shell, finished)
+
+        accepted = self.shell.enqueue_task("replaceForeground", "Update Foreground", 1, "Updating foreground...", work)
+        if not accepted:
+            self._foreground_swap_timer.start(FOREGROUND_SWAP_DEBOUNCE_MS)
 
     def _bind_sky_mask(self) -> None:
         settings = self.sidebar.skySettings
@@ -457,6 +508,7 @@ class StarTrailsView(ModeView):
         self.sidebar.update_operations_progress(self.app, current)
 
     def resetProjectView(self):
+        self._foreground_swap_timer.stop()
         self._mask_generation += 1
         self._include_foreground = self.app.project.include_foreground
         self._foreground_reference_id = self.app.project.foreground_reference_id

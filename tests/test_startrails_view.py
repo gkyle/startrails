@@ -9,6 +9,7 @@ import jsonpickle
 import numpy as np
 from PySide6.QtWidgets import QLabel, QWidget
 from PySide6.QtCore import QObject
+from PySide6.QtTest import QSignalSpy
 
 from support import IsolatedTestCase, QtTestCase, qt_app
 from startrails.lib.project_startrails import Project
@@ -25,6 +26,8 @@ from startrails.lib.util import Observable
 from startrails.op.startrails.fill_gaps import FillGaps
 from startrails.ui.canvasLabel import CanvasLabel
 from startrails.ui.views.startrails import StarTrailsView
+from startrails.ui.signals import getSignals
+from startrails.op.startrails.stack_images import StackImages
 
 
 def _write_solid_image(path: Path, value: int) -> Path:
@@ -107,8 +110,29 @@ class StarTrailsViewPreviewTests(QtTestCase):
         self.assertFalse(controls.foregroundReferenceRow.isHidden())
         self.assertEqual(controls.foregroundReference.currentData(), ctx.app.getInputFileList()[2].sourceId)
 
+        ctx.shell.enqueue_task = lambda *args: args[-1]() or True
+        refreshed = QSignalSpy(getSignals().drawOutputFileList)
+
+        def change_reference_during_stacking(total, increment, count, done, pixels):
+            if isinstance(pixels, np.ndarray) and count == 0:
+                controls.foregroundReference.setCurrentIndex(0)
+
+        stacked = ctx.app.doStack(False, change_reference_during_stacking, useGPU=False)
+        sky_before = cv2.imread(stacked.path, cv2.IMREAD_UNCHANGED)[:6].copy()
+        ctx.view.slotRefreshOutputs(stacked)
+        with patch.object(StackImages, "stack", side_effect=AssertionError("The first sky reduction must be retained")):
+            self.assertTrue(refreshed.wait(2000))
+        np.testing.assert_array_equal(cv2.imread(stacked.path, cv2.IMREAD_UNCHANGED)[6:], 0)
+
         chosen = ctx.app.getInputFileList()[-1]
-        controls.foregroundReference.setCurrentIndex(controls.foregroundReference.findData(chosen.sourceId))
+        with patch.object(StackImages, "stack", side_effect=AssertionError("Reference changes must not restack")):
+            controls.foregroundReference.setCurrentIndex(controls.foregroundReference.findData(chosen.sourceId))
+            self.assertTrue(refreshed.wait(2000))
+        self.assertIn(stacked, ctx.app.getOutputFileList())
+        pixels = cv2.imread(stacked.path, cv2.IMREAD_UNCHANGED)
+        np.testing.assert_array_equal(pixels[:6], sky_before)
+        np.testing.assert_array_equal(pixels[6:], 82)
+        self.assertEqual(ctx.canvas.pixmap.toImage().pixelColor(2, 9).red(), 82)
         self.assertEqual(ctx.app.project.get_foreground_reference(), chosen)
         ctx.app.loadProject(ctx.app.project.projectFile)
         ctx.view.resetProjectView()

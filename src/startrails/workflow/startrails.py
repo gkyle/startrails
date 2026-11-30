@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import os
+from pathlib import Path
 import numpy as np
 from PIL import Image
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
@@ -16,9 +17,11 @@ from startrails.lib.file import (
     OP_FILL_GAPS_MASK,
     OP_STACKED_KEEP,
     OP_STACKED_REMOVE,
+    STACKED_OPERATIONS,
     InputFile,
     OutputFile,
     canonical_output,
+    preferred_stacked_output,
 )
 from startrails.lib.startrails.source_map import locate_sources, output_sidecar, relative_path, signature
 from startrails.lib.artifacts import ArtifactTransaction
@@ -334,6 +337,49 @@ class StarTrailsWorkflow(Workflow, SkyMaskingWorkflowMixin):
         return record
 
     do_stack = doStack
+
+    def do_replace_foreground(self, progress_bar=None) -> Optional[OutputFile]:
+        """Swap the foreground of existing stacks and their verified gap-filled results."""
+        project = self.project
+        operation = StackImages(False)
+        self._guard_operation(operation)
+        reference_id = project.foreground_reference_id
+        inputs_changed = operation.cancel_check
+        operation.cancel_check = lambda: inputs_changed() or reference_id != project.foreground_reference_id
+        sky_mask = self._processing_sky_mask()
+        stacks = [file for file in project.outputFiles if file.operation in STACKED_OPERATIONS]
+        if sky_mask is None or project.include_foreground or not stacks:
+            return None
+        old_signatures = {Path(file.path).resolve(): signature(file.path) for file in stacks}
+        dependents = []
+        stale = set()
+        for file in project.outputFiles:
+            if file.operation not in (OP_FILL_GAPS, OP_FILL_GAPS_MASK):
+                continue
+            basis = output_sidecar(file, "sourceStack")
+            basis = basis.resolve() if basis is not None else None
+            if basis in old_signatures:
+                if file.source_stack_signature == old_signatures[basis]:
+                    dependents.append(file)
+                else:
+                    stale.add(file)
+        if progress_bar is not None:
+            operation.addObserver(progress_bar)
+        self.app.activeOperation = operation
+        try:
+            new_signatures = operation.replace_foreground(
+                stacks, [file for file in dependents if file.operation == OP_FILL_GAPS],
+                sky_mask, project.get_foreground_reference(),
+            )
+        finally:
+            self.app.activeOperation = None
+            if progress_bar is not None:
+                operation.removeObserver(progress_bar)
+        for file in dependents:
+            file.source_stack_signature = new_signatures[output_sidecar(file, "sourceStack").resolve()]
+        project.outputFiles = [file for file in project.outputFiles if file not in stale]
+        self.save_project()
+        return preferred_stacked_output(project.outputFiles)
 
     def doDetectStreaks(self, progressBar, useGPU, confThreshold, mergeMethod, mergeThreshold) -> None:
         sky_mask = self._processing_sky_mask()

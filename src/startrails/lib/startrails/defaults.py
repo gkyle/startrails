@@ -64,7 +64,7 @@ class StartrailsSettings:
     auto_mask_model: str = "nightstack"
     auto_mask_path: Optional[str] = None
     mask_search_radius: Optional[int] = None
-    mask_erosion_pixels: int = 5
+    mask_erosion_pixels: int = 0
     mask_foliage_protection: bool = True
 
     # Streak detection defaults
