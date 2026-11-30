@@ -145,6 +145,11 @@ class Project(Unpickle):
                 return file
         raise ValueError("The foreground reference is no longer an input. Select another foreground frame.")
 
+    def resolved_foreground_source_id(self) -> Optional[str]:
+        """Return the source ID currently selected by the foreground policy."""
+        reference = self.get_foreground_reference()
+        return reference.sourceId if reference is not None else None
+
     def corrections_count(self) -> int:
         """Count user corrections on the inputs included in stacking."""
         return sum(

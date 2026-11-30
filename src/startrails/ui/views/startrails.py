@@ -545,7 +545,8 @@ class StarTrailsView(ModeView):
     def slotSortInputFiles(self, sortBy: str, sortOrder: str):
         if hasattr(self.app, "sortInputFiles"):
             self.app.sortInputFiles(sortBy=sortBy, sortOrder=sortOrder)
-        self.slotRefreshInputs(focus=getattr(self.shell, "currentFile", None))
+        self._refresh_sky_processing()
+        self._focus_file_in_sections(getattr(self.shell, "currentFile", None), expand=False)
 
     @Slot(File)
     def slotRefreshOutputs(self, focus=None):
@@ -605,6 +606,8 @@ class StarTrailsView(ModeView):
             self.showFile(None)
         if self.sidebar is not None:
             self.sidebar.refresh_inputs()
+        if isinstance(file, InputFile):
+            self._refresh_sky_processing()
         self.updateReadyStates()
 
     @Slot(File)
@@ -618,13 +621,15 @@ class StarTrailsView(ModeView):
     def selectInputFiles(self, *, clear=True):
         QApplication.processEvents()
         clear = clear and self.confirm_clear_files(len(self.app.getInputFileList()))
-
         fileNames, _ = QFileDialog.getOpenFileNames(filter="Image Files (*.jpg *.jpeg *.tif *.tiff)")
         if fileNames:
+            previous_revision = self.app.project.processing_revision
             self.app.addInputFiles(fileNames, clear=clear)
             if clear and isinstance(getattr(self.shell, "currentFile", None), InputFile):
                 self.showFile(None)
             self.slotRefreshInputs()
+            if self.app.project.processing_revision != previous_revision:
+                self._refresh_sky_processing()
             if self.inputFiles is not None:
                 self.inputFiles.setExpanded(True)
             if getattr(self.shell, "currentFile", None) is None and self.app.getInputFileList():

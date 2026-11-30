@@ -153,6 +153,7 @@ class StarTrailsWorkflow(Workflow, SkyMaskingWorkflowMixin):
     add_input_files = addInputFiles
 
     def sortInputFiles(self, sortBy: Optional[str] = None, sortOrder: Optional[str] = None) -> None:
+        before_foreground_id = self.project.resolved_foreground_source_id()
         if sortBy is not None:
             self.project.sortBy = sortBy
         if sortOrder is not None:
@@ -172,18 +173,29 @@ class StarTrailsWorkflow(Workflow, SkyMaskingWorkflowMixin):
                 key=lambda file: (file.get_mtime(), file.basename.lower() if file.basename else ""),
                 reverse=reverse,
             )
+        if (
+            before_foreground_id != self.project.resolved_foreground_source_id()
+            and self.project.sky_mask_path is not None
+            and not self.project.include_foreground
+        ):
+            self.project.invalidate_sky_processing(clear_detections=False)
         self.save_project()
 
     sort_input_files = sortInputFiles
 
     def removeInputFile(self, file: InputFile) -> None:
+        before_foreground_id = self.project.resolved_foreground_source_id()
         self.project.rawInputFiles.remove(file)
         if self.project.foreground_reference_id == file.sourceId:
             self.project.foreground_reference_id = STARTRAILS_DEFAULTS.foreground_reference_id
-            if self.project.sky_mask_path is not None and not self.project.include_foreground:
-                self.project.invalidate_sky_processing(clear_detections=False)
         if self.project.sky_reference_id == file.sourceId:
             self._clear_sky_reference()
+        if (
+            before_foreground_id != self.project.resolved_foreground_source_id()
+            and self.project.sky_mask_path is not None
+            and not self.project.include_foreground
+        ):
+            self.project.invalidate_sky_processing(clear_detections=False)
         self.save_project()
 
     remove_input_file = removeInputFile
