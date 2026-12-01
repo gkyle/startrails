@@ -535,6 +535,8 @@ class StarTrailsView(ModeView):
         if self.inputFiles is None:
             return
         self.inputFiles.set_files(self.app.getInputFileList())
+        self.inputFiles.model.refresh_annotations()
+        self.slotRefreshOutputs()
         self.inputFiles.set_sort_state(self.app.project.sortBy, self.app.project.sortOrder)
         self.sidebar.refresh_inputs()
         self.updateReadyStates()

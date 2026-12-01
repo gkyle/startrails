@@ -208,8 +208,11 @@ class StarTrailsViewPreviewTests(QtTestCase):
                 np.testing.assert_array_equal(cv2.imread(stacked.path, cv2.IMREAD_UNCHANGED), 60)
         ctx.canvas.set_denoise_mask(mask)
         ctx.canvas.mask_changed.emit()
-        ctx.view.slotRemoveFile(ctx.app.getInputFileList()[0])
+        removed = ctx.app.getInputFileList()[0]
+        ctx.view.slotRemoveFile(removed)
         self.assertIsNone(ctx.app.project.sky_mask_path)
+        self.assertFalse(ctx.app.getOutputFileList())
+        self.assertEqual(removed.streaksMasks, [])
         ctx.sidebar.skyCard.setExpanded(True)
         ctx.view.teardown()
         self.assertFalse(ctx.canvas.is_mask_edit_mode())
