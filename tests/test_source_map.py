@@ -74,8 +74,8 @@ class SourceMapTests(IsolatedTestCase):
                     str(Path(directory) / "startrails-final-mask.tif"),
                 )
 
-            def fillGaps(self, file, filled, output_mask):
-                cv2.imwrite(filled.path, cv2.imread(file.path))
+            def fillGaps(self, file, filled, output_mask, *, sky_mask=None):
+                cv2.imwrite(filled.path, cv2.imread(file.path, cv2.IMREAD_UNCHANGED))
                 cv2.imwrite(output_mask.path, mask)
 
             def shouldInterrupt(self):
@@ -89,6 +89,164 @@ class SourceMapTests(IsolatedTestCase):
             return app.doFillGaps(basis, lambda *args: None)
         finally:
             app_module.fgm = original
+
+    def test_sky_mask_limits_streak_removal_and_optional_foreground_with_provenance(self):
+        first = self.input(np.full((8, 8, 3), 100, np.uint16))
+        second = self.input(np.full((8, 8, 3), 200, np.uint16))
+        polygon = np.array([[0, 0], [3, 0], [3, 7], [0, 7]])
+        first.streaksMasks = [polygon]
+        second.streaksManualMasks = [polygon]
+        sky = np.zeros((8, 8), np.float32)
+        sky[:4] = 1
+        sky[1, 1] = 0  # A foreground hole must survive a polygon spanning the horizon.
+        for include in (True, False):
+            with self.subTest(include_foreground=include):
+                output, owners, data = self.stack(
+                    applyMasks=True, sky_mask=sky, include_foreground=include,
+                )
+                expected = np.full((8, 8, 3), 200, np.uint16)
+                expected[:4, :4] = 0
+                expected[1, 1] = 200
+                if not include:
+                    expected[sky == 0] = 0
+                np.testing.assert_array_equal(cv2.imread(output.path, cv2.IMREAD_UNCHANGED), expected)
+                self.assertEqual(locate_sources(output, self.files, 6, 2).candidates, [second])
+                if include:
+                    self.assertEqual(locate_sources(output, self.files, 1, 6, radius=0).candidates, [second])
+                else:
+                    self.assertFalse(locate_sources(output, self.files, 1, 6, radius=0).candidates)
+
+    def test_foreground_reference_replaces_ground_without_fade_and_preserves_source_lookup(self):
+        first = self.input(np.full((8, 8, 3), 100, np.uint16))
+        second = self.input(np.full((8, 8, 3), 200, np.uint16))
+        reference = self.input(np.full((8, 8, 3), 700, np.uint16))
+        reference.excludeFromStack = True
+        app = self.app()
+        sky = np.zeros((8, 8), np.float32)
+        sky[:4] = 1
+        sky[1, 1] = 0
+        app.workflow.save_sky_mask(sky)
+        app.project.include_foreground = False
+        app.project.foreground_reference_id = reference.sourceId
+        polygon = np.array([[0, 0], [2, 0], [2, 7], [0, 7]])
+        first.streaksManualMasks = [polygon]
+        second.streaksManualMasks = [polygon]
+        reference.streaksManualMasks = [polygon]
+
+        output = app.doStack(True, lambda *args: None, fade=True, fadeAmount=(1.0, 1.0), useGPU=False)
+        # Fade makes both included frames contribute 100; the separate foreground remains unprocessed.
+        expected = np.full((8, 8, 3), 100, np.uint16)
+        expected[:4, :3] = 0
+        expected[sky == 0] = 700
+        np.testing.assert_array_equal(cv2.imread(output.path, cv2.IMREAD_UNCHANGED), expected)
+        self.assertEqual(locate_sources(output, self.files, 1, 6, radius=0).candidates, [reference])
+        self.assertEqual(locate_sources(output, self.files, 1, 1, radius=0).candidates, [reference])
+        self.assertEqual(locate_sources(output, self.files, 6, 2, radius=0).candidates, [first])
+        manifest = json.loads(output_sidecar(output, "sourceMap").read_text())
+        self.assertEqual(manifest["settings"]["foreground_reference_id"], reference.sourceId)
+        previous_bytes = Path(output.path).read_bytes()
+        mismatched = self.input(np.zeros((7, 8, 3), np.uint16))
+        app.project.rawInputFiles.append(mismatched)
+        mismatched.excludeFromStack = True
+        app.project.foreground_reference_id = mismatched.sourceId
+        with self.assertRaisesRegex(ValueError, "dimensions"):
+            app.doStack(False, lambda *args: None, useGPU=False)
+        self.assertEqual(Path(output.path).read_bytes(), previous_bytes)
+
+    def test_foreground_reference_is_visible_in_the_initial_buffer_and_every_batch_preview(self):
+        frame = self.input(np.full((8, 8, 3), 100, np.uint16))
+        reference = self.input(np.full((8, 8, 3), 700, np.uint16))
+        sky = np.zeros((8, 8), np.float32)
+        sky[:4] = 1
+        previews = []
+        operation = StackImages(False)
+        operation.addObserver(
+            lambda total, increment, count, done, data:
+                previews.append((count, data)) if isinstance(data, np.ndarray) else None
+        )
+        output = OutputFile("stack.tif", str(self.root / "stack.tif"), "Stacked")
+        operation.stack([frame], output, sky_mask=sky, include_foreground=False, foreground_reference=reference)
+        self.assertEqual(previews[0][0], 0)
+        np.testing.assert_array_equal(previews[0][1][:4], 0)
+        for _, pixels in previews:
+            np.testing.assert_array_equal(pixels[4:], 700)
+        np.testing.assert_array_equal(previews[-1][1][:4], 100)
+
+    def test_reference_swap_preserves_stacked_and_filled_sky_and_publishes_maps_atomically(self):
+        self.input(np.full((8, 8, 3), 100, np.uint16))
+        self.input(np.full((8, 8, 3), 200, np.uint16))
+        reference = self.input(np.full((8, 8, 3), 700, np.uint16))
+        replacement = self.input(np.full((8, 8, 3), 900, np.uint16))
+        reference.excludeFromStack = replacement.excludeFromStack = True
+        app = self.app()
+        sky = np.zeros((8, 8), np.float32)
+        sky[:4] = 1
+        sky[1, 1] = 0
+        app.workflow.save_sky_mask(sky)
+        app.project.include_foreground = False
+        app.project.foreground_reference_id = reference.sourceId
+        stack = app.doStack(False, lambda *args: None, useGPU=False)
+        gap_mask = np.zeros((8, 8, 3), np.uint8)
+        gap_mask[sky > 0] = 255
+        filled = self.fill_with_fake(app, stack, gap_mask)
+        filled_pixels = cv2.imread(filled.path, cv2.IMREAD_UNCHANGED)
+        filled_pixels[sky > 0] = 333  # Distinguish the completed gap-filled sky from its original stack.
+        self.assertTrue(cv2.imwrite(filled.path, filled_pixels))
+        records = list(app.getOutputFileList())
+        mask_path = output_sidecar(filled, "gapMask")
+        old_mask = mask_path.read_bytes()
+        app.project.foreground_reference_id = replacement.sourceId
+        with patch.object(StackImages, "stack", side_effect=AssertionError("Sky must not be restacked")):
+            self.assertIs(app.workflow.do_replace_foreground(), stack)
+        self.assertEqual(app.getOutputFileList(), records)
+        stack_pixels = cv2.imread(stack.path, cv2.IMREAD_UNCHANGED)
+        updated_filled = cv2.imread(filled.path, cv2.IMREAD_UNCHANGED)
+        np.testing.assert_array_equal(stack_pixels[sky > 0], 200)
+        np.testing.assert_array_equal(updated_filled[sky > 0], 333)
+        np.testing.assert_array_equal(stack_pixels[sky == 0], 900)
+        np.testing.assert_array_equal(updated_filled[sky == 0], 900)
+        self.assertEqual(mask_path.read_bytes(), old_mask)
+        self.assertEqual(locate_sources(stack, self.files, 1, 6, radius=0).candidates, [replacement])
+        self.assertEqual(locate_sources(filled, self.files, 1, 6, radius=0).candidates, [replacement])
+
+        # Failure after staging the new stack must preserve both images and the old source map.
+        manifest_path = output_sidecar(stack, "sourceMap")
+        manifest = json.loads(manifest_path.read_text())
+        paths = [Path(stack.path), Path(filled.path), manifest_path, manifest_path.parent / manifest["array"]]
+        before = {path: path.read_bytes() for path in paths}
+        basis_signature = filled.source_stack_signature
+        from startrails.op.startrails import stack_images
+        real_write = stack_images.imwrite
+        written = 0
+
+        def fail_on_filled_image(*args, **kwargs):
+            nonlocal written
+            written += 1
+            if written == 2:
+                raise OSError("disk full")
+            return real_write(*args, **kwargs)
+
+        app.project.foreground_reference_id = reference.sourceId
+        with patch.object(stack_images, "imwrite", side_effect=fail_on_filled_image):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                app.workflow.do_replace_foreground()
+        for path, content in before.items():
+            self.assertEqual(path.read_bytes(), content)
+        self.assertEqual(filled.source_stack_signature, basis_signature)
+
+        def cancel_after_staging(total, increment, count, done, data):
+            if count:
+                app.activeOperation.requestInterrupt()
+
+        with self.assertRaises(CancelledError):
+            app.workflow.do_replace_foreground(cancel_after_staging)
+        for path, content in before.items():
+            self.assertEqual(path.read_bytes(), content)
+        app.project.foreground_reference_id = None
+        app.workflow.do_replace_foreground()
+        np.testing.assert_array_equal(cv2.imread(stack.path, cv2.IMREAD_UNCHANGED)[sky == 0], 0)
+        np.testing.assert_array_equal(cv2.imread(filled.path, cv2.IMREAD_UNCHANGED)[sky > 0], 333)
+        self.assertFalse(locate_sources(filled, self.files, 1, 6, radius=0).candidates)
 
     def test_channel_winners_equal_stack_and_are_batch_order_independent(self):
         rng = np.random.default_rng(17)

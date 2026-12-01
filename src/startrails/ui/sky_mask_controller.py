@@ -21,8 +21,8 @@ _MASK_STAGE_PROGRESS_UNITS = 500
 class SkyMaskController(QObject):
     """Coordinates sky mask interactions between the UI canvas, settings widget, and workflow.
 
-    Uses explicit per-workflow callbacks so that neither Split nor Denoise couples
-    to the other's project model, invalidation lifecycle, or storage conventions.
+    Views supply callbacks for their project model, invalidation lifecycle,
+    and storage conventions.
     """
 
     def __init__(

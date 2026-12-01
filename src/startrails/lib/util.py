@@ -9,7 +9,13 @@ import numpy
 from startrails.lib.image_io import IMWRITE_OPTIONS, imread, imwrite
 
 
-def applyMask(image, masks):
+def applyMask(image, masks, *, region_mask=None):
+    if region_mask is not None:
+        removal = numpy.zeros(image.shape[:2], dtype=numpy.uint8)
+        for mask in masks:
+            cv2.fillPoly(removal, [mask], 1)
+        image[(removal > 0) & region_mask] = 0
+        return image
     for mask in masks:
         cv2.fillPoly(image, [mask], (0, 0, 0))
     return image

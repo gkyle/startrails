@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>StartrailsSkySettings</class>
+ <widget class="QWidget" name="StartrailsSkySettings">
+  <layout class="QVBoxLayout" name="layout">
+   <property name="leftMargin"><number>0</number></property>
+   <property name="topMargin"><number>0</number></property>
+   <property name="rightMargin"><number>0</number></property>
+   <property name="bottomMargin"><number>0</number></property>
+   <item>
+    <widget class="QLabel" name="description">
+     <property name="text"><string>&lt;b&gt;Optional&lt;/b&gt;. The same mask applies to every frame.</string></property>
+     <property name="wordWrap"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item><widget class="SkyMaskSettings" name="maskSettings" native="true"/></item>
+  </layout>
+ </widget>
+ <customwidgets>
+  <customwidget><class>SkyMaskSettings</class><extends>QWidget</extends><header>startrails.ui.sky_mask_settings</header><container>1</container></customwidget>
+ </customwidgets>
+ <resources><include location="resources.qrc"/></resources>
+ <connections/>
+</ui>

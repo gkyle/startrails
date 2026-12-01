@@ -10,10 +10,86 @@ import torch
 
 from support import IsolatedTestCase
 from startrails.op.startrails.detect_streaks import DetectStreaks, StreaksPredictor
+from startrails.op.startrails.export_masked_images import ExportMaskedImages
 from startrails.lib.file import InputFile
 
 
 class PredictionBatchTests(IsolatedTestCase):
+    def test_detection_masks_foreground_and_clips_crossing_predictions(self):
+        detector = self.make_detector()
+        path = self.root / "sky.png"
+        pixels = np.full((24, 24, 3), 170, np.uint8)
+        self.assertTrue(cv2.imwrite(str(path), pixels))
+        frame = InputFile(path.name, str(path))
+        sky = np.zeros((24, 24), np.float32)
+        sky[:12] = 1
+        crossing = np.array([[2, 2], [8, 2], [8, 22], [2, 22]])
+        ground = np.array([[15, 16], [20, 16], [20, 22], [15, 22]])
+        model_inputs = []
+
+        def predict(images, **kwargs):
+            model_inputs.extend(images)
+            return [None] * len(images)
+
+        with (
+            patch.object(detector, "predict", side_effect=predict),
+            patch("startrails.op.startrails.detect_streaks.yolo2sahi", return_value=[]),
+            patch("startrails.op.startrails.detect_streaks.processResults", return_value=[crossing, ground]),
+        ):
+            detector.detectStreaks([frame], 0.3, "NMS", 0.2, sky_mask=sky)
+        # The global prediction receives the padded image; no foreground pixels reach inference.
+        border = (model_inputs[-1].shape[0] - 24) // 2
+        np.testing.assert_array_equal(model_inputs[-1][border + 12:border + 24], 0)
+        self.assertTrue(frame.streaksMasks)
+        raster = np.zeros(sky.shape, np.uint8)
+        cv2.fillPoly(raster, frame.streaksMasks, 1)
+        self.assertTrue(raster[2:12, 2:9].all())
+        self.assertFalse(raster[sky == 0].any())
+        with patch.object(detector, "predict", side_effect=AssertionError("No sky to inspect")):
+            detector.detectStreaks([frame], 0.3, "NMS", 0.2, sky_mask=np.zeros_like(sky))
+        self.assertEqual(frame.streaksMasks, [])
+
+    def test_clipping_is_not_published_after_cancellation(self):
+        detector = self.make_detector()
+        path = self.root / "cancel.png"
+        self.assertTrue(cv2.imwrite(str(path), np.full((8, 8, 3), 170, np.uint8)))
+        frame = InputFile(path.name, str(path))
+        polygon = np.array([[1, 1], [6, 1], [6, 6], [1, 6]])
+
+        def predict(*args, **kwargs):
+            return [Mock()]
+
+        def clip(*args, **kwargs):
+            detector.requestInterrupt()
+            return [polygon]
+
+        with (
+            patch.object(detector, "predict", side_effect=predict),
+            patch("startrails.op.startrails.detect_streaks.yolo2sahi", return_value=[]),
+            patch("startrails.op.startrails.detect_streaks.processResults", return_value=[polygon]),
+            patch("startrails.op.startrails.detect_streaks.MaskHandler.clip_polygons", side_effect=clip),
+        ):
+            detector.detectStreaks(
+                [frame], 0.3, "NMS", 0.2,
+                sky_mask=np.ones((8, 8), np.float32),
+            )
+        self.assertEqual(frame.streaksMasks, [])
+
+    def test_mask_export_preserves_foreground_holes_outside_sky(self):
+        path = self.root / "hole-input.png"
+        self.assertTrue(cv2.imwrite(str(path), np.full((8, 8, 3), 170, np.uint8)))
+        frame = InputFile(path.name, str(path))
+        frame.streaksMasks = [np.array([[0, 0], [7, 0], [7, 7], [0, 7]])]
+        sky = np.ones((8, 8), dtype=np.bool_)
+        sky[2, 2] = False
+
+        exporter = ExportMaskedImages()
+        exporter.exportMaskedImage(frame, str(self.root), region_mask=sky)
+
+        exported = cv2.imread(str(self.root / "masked_hole-input.png"), cv2.IMREAD_UNCHANGED)
+        self.assertEqual(exported[2, 2].tolist(), [170, 170, 170])
+        self.assertEqual(exported[1, 1].tolist(), [0, 0, 0])
+
     def make_detector(self):
         with patch("startrails.op.startrails.detect_streaks.YOLO"):
             return DetectStreaks(useGPU=False)

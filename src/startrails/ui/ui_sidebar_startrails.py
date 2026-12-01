@@ -23,9 +23,9 @@ class Ui_Sidebar(object):
     def setupUi(self, Sidebar):
         if not Sidebar.objectName():
             Sidebar.setObjectName(u"Sidebar")
-        Sidebar.resize(200, 215)
-        Sidebar.setMinimumSize(QSize(200, 0))
-        Sidebar.setMaximumSize(QSize(200, 16777215))
+        Sidebar.resize(300, 215)
+        Sidebar.setMinimumSize(QSize(300, 0))
+        Sidebar.setMaximumSize(QSize(16777215, 16777215))
         self.layout = QVBoxLayout(Sidebar)
         self.layout.setSpacing(0)
         self.layout.setObjectName(u"layout")
@@ -96,7 +96,7 @@ class Ui_Sidebar(object):
 
         self.operationsProgress = QProgressBar(self.operationsHeaderWidget)
         self.operationsProgress.setObjectName(u"operationsProgress")
-        self.operationsProgress.setMaximum(4)
+        self.operationsProgress.setMaximum(5)
         self.operationsProgress.setValue(0)
         self.operationsProgress.setTextVisible(False)
 
@@ -107,6 +107,11 @@ class Ui_Sidebar(object):
 
 
         self.contentLayout.addWidget(self.operationsHeaderWidget)
+
+        self.skyLayout = QVBoxLayout()
+        self.skyLayout.setObjectName(u"skyLayout")
+
+        self.contentLayout.addLayout(self.skyLayout)
 
         self.detectLayout = QVBoxLayout()
         self.detectLayout.setObjectName(u"detectLayout")
@@ -152,7 +157,7 @@ class Ui_Sidebar(object):
         self.openProject.setText(QCoreApplication.translate("Sidebar", u"Open Project", None))
         self.projectTitle.setText(QCoreApplication.translate("Sidebar", u"Project Images", None))
         self.operationsTitle.setText(QCoreApplication.translate("Sidebar", u"Operations", None))
-        self.operationsProgressLabel.setText(QCoreApplication.translate("Sidebar", u"0 of 4 steps complete", None))
+        self.operationsProgressLabel.setText(QCoreApplication.translate("Sidebar", u"0 of 5 steps complete", None))
         pass
     # retranslateUi
 

@@ -6,19 +6,19 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>200</width>
+    <width>300</width>
     <height>215</height>
    </rect>
   </property>
   <property name="minimumSize">
    <size>
-    <width>200</width>
+    <width>300</width>
     <height>0</height>
    </size>
   </property>
   <property name="maximumSize">
    <size>
-    <width>200</width>
+    <width>16777215</width>
     <height>16777215</height>
    </size>
   </property>
@@ -156,14 +156,14 @@
             <item>
              <widget class="QLabel" name="operationsProgressLabel">
               <property name="text">
-               <string>0 of 4 steps complete</string>
+               <string>0 of 5 steps complete</string>
               </property>
              </widget>
             </item>
             <item>
              <widget class="QProgressBar" name="operationsProgress">
               <property name="maximum">
-               <number>4</number>
+               <number>5</number>
               </property>
               <property name="value">
                <number>0</number>
@@ -177,6 +177,9 @@
           </item>
          </layout>
         </widget>
+       </item>
+       <item>
+        <layout class="QVBoxLayout" name="skyLayout"/>
        </item>
        <item>
         <layout class="QVBoxLayout" name="detectLayout"/>

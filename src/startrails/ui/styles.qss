@@ -227,6 +227,7 @@ QCheckBox:focus:enabled {
 }
 
 QCheckBox#useGPU,
+QCheckBox#includeForeground,
 QCheckBox#compressIntermediateTiffs,
 QCheckBox#enableCorrections,
 QCheckBox#showGradientMask,
@@ -240,6 +241,7 @@ QCheckBox#check_enable_sharpen {
 }
 
 QCheckBox#useGPU::indicator,
+QCheckBox#includeForeground::indicator,
 QCheckBox#compressIntermediateTiffs::indicator,
 QCheckBox#enableCorrections::indicator,
 QCheckBox#showGradientMask::indicator,
@@ -253,6 +255,7 @@ QCheckBox#check_enable_sharpen::indicator {
 }
 
 QCheckBox#useGPU::indicator:unchecked,
+QCheckBox#includeForeground::indicator:unchecked,
 QCheckBox#compressIntermediateTiffs::indicator:unchecked,
 QCheckBox#enableCorrections::indicator:unchecked,
 QCheckBox#showGradientMask::indicator:unchecked,
@@ -264,6 +267,7 @@ QCheckBox#check_enable_sharpen::indicator:unchecked {
 }
 
 QCheckBox#useGPU::indicator:checked,
+QCheckBox#includeForeground::indicator:checked,
 QCheckBox#compressIntermediateTiffs::indicator:checked,
 QCheckBox#enableCorrections::indicator:checked,
 QCheckBox#showGradientMask::indicator:checked,
@@ -275,6 +279,7 @@ QCheckBox#check_enable_sharpen::indicator:checked {
 }
 
 QCheckBox#useGPU:focus,
+QCheckBox#includeForeground:focus,
 QCheckBox#compressIntermediateTiffs:focus,
 QCheckBox#enableCorrections:focus,
 QCheckBox#showGradientMask:focus,
@@ -283,6 +288,7 @@ QCheckBox#check_chroma_postfilter:focus,
 QCheckBox#check_enable_denoise:focus,
 QCheckBox#check_enable_sharpen:focus,
 QCheckBox#useGPU:focus:enabled,
+QCheckBox#includeForeground:focus:enabled,
 QCheckBox#compressIntermediateTiffs:focus:enabled,
 QCheckBox#enableCorrections:focus:enabled,
 QCheckBox#showGradientMask:focus:enabled,

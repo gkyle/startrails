@@ -35,6 +35,7 @@ DEFAULT_FADE_MODE: Final[int] = FADE_MODE_BOTH
 DEFAULT_FADE_AMOUNT_PERCENT: Final[int] = 10
 DEFAULT_BATCH_SIZE: Final[int] = 1
 DEFAULT_USE_GPU: Final[bool] = True
+MIDDLE_FOREGROUND_REFERENCE: Final[str] = "middle"
 
 DEFAULT_CONFIDENCE_THRESHOLD: Final[float] = 0.3
 DEFAULT_MERGE_THRESHOLD: Final[float] = 0.2
@@ -56,6 +57,15 @@ class StartrailsSettings:
     batch_size: int = DEFAULT_BATCH_SIZE
     use_gpu: bool = DEFAULT_USE_GPU
     streaks_removed: Optional[bool] = None
+
+    # Sky masking is optional for fixed-camera star trail sequences.
+    include_foreground: bool = True
+    foreground_reference_id: Optional[str] = MIDDLE_FOREGROUND_REFERENCE
+    auto_mask_model: str = "nightstack"
+    auto_mask_path: Optional[str] = None
+    mask_search_radius: Optional[int] = None
+    mask_erosion_pixels: int = 0
+    mask_foliage_protection: bool = True
 
     # Streak detection defaults
     conf_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD

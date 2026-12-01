@@ -118,6 +118,35 @@ class DispatchTests(QtTestCase):
             self.assertEqual((ui.canvas_main.posX, ui.canvas_main.posY), (13, 17))
         self.assertIs(ui.currentFile, output)
 
+    def test_in_memory_progress_previews_clear_input_streak_overlays(self):
+        path = self.root / "input.tif"
+        pixels = np.full((400, 400, 3), 60, dtype=np.uint8)
+        self.assertTrue(cv2.imwrite(str(path), pixels))
+        input_file = InputFile(path.name, str(path))
+        input_file.streaksMasks = [[[100, 100], [200, 100], [200, 200], [100, 200]]]
+        ui = self.make_ui([input_file])
+        canvas = ui.canvas_main = CanvasLabel()
+        self.addCleanup(canvas.deleteLater)
+        canvas.resize(400, 400)
+
+        for data in (pixels, {"stacked": pixels, "color_space": "rgb"}):
+            with self.subTest(payload=type(data).__name__):
+                # Returning to the input must still show its saved detections.
+                canvas.setFile(input_file, preserve_view=False)
+                canvas.resetZoomAndPosition()
+                self.assertEqual(canvas.grab().toImage().pixelColor(150, 100).green(), 255)
+                canvas.zoom_factor = 2
+                canvas.posX, canvas.posY = 13, 17
+
+                with ProgressBarUpdater(None, None, total=2) as updater:
+                    ui.slotIncrementProgressBar(updater, 2, 1, 1, False, data)
+
+                rendered = canvas.grab().toImage()
+                self.assertEqual(rendered.pixelColor(313, 217).getRgb(), (60, 60, 60, 255))
+                self.assertEqual(canvas.zoom_factor, 2)
+                self.assertEqual((canvas.posX, canvas.posY), (13, 17))
+                self.assertEqual(len(input_file.streaksMasks), 1)
+
     def test_progress_works_without_console_and_keeps_frame_counts(self):
         bar = QProgressBar()
         label = QLabel()

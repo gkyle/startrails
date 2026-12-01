@@ -145,6 +145,33 @@ def snapshot_sources(files, output):
              "basename": file.basename, "signature": signature(file.path)} for file in files]
 
 
+def load_source_map(output, *, mmap_mode=None):
+    """Load and verify a map against its published stack before lookup or editing."""
+    manifest_path = output_sidecar(output, "sourceMap")
+    if manifest_path is None:
+        raise SourceMapError("This output has no source map. Build a new stack.")
+    owners = None
+    try:
+        with manifest_path.open(encoding="utf-8") as stream:
+            manifest = json.load(stream)
+        if manifest["version"] != 1:
+            raise SourceMapError("This source map uses an unsupported version. Build a new stack.")
+        if signature(manifest_path.parent / manifest["stack"]) != manifest["stack_signature"]:
+            raise SourceMapError("The stacked image has changed since its source map was saved. Build a new stack.")
+        owners = np.load(manifest_path.parent / manifest["array"], mmap_mode=mmap_mode, allow_pickle=False)
+        if (list(owners.shape) != manifest["shape"] or owners.dtype.name != manifest["dtype"]
+                or owners.dtype not in (np.dtype('uint16'), np.dtype('uint32'))
+                or owners.ndim not in (2, 3)):
+            raise SourceMapError("The source map does not match this stack. Build a new stack.")
+        return manifest, owners
+    except (OSError, ValueError, KeyError, TypeError, EOFError) as error:
+        if owners is not None and getattr(owners, "_mmap", None) is not None:
+            owners._mmap.close()
+        if isinstance(error, SourceMapError):
+            raise
+        raise SourceMapError("The source map could not be read. Restore its sidecars or build a new stack.") from error
+
+
 def locate_sources(output, files, x, y, radius=6, limit=8):
     """Read a small map region, reusing unchanged stack and gap-mask images."""
     manifest_path = output_sidecar(output, "sourceMap")
@@ -154,19 +181,9 @@ def locate_sources(output, files, x, y, radius=6, limit=8):
         _check_fill_basis(output)
     owners = None
     try:
-        with manifest_path.open(encoding="utf-8") as stream:
-            manifest = json.load(stream)
-        if manifest["version"] != 1:
-            raise SourceMapError("This source map uses an unsupported version. Build a new stack.")
+        manifest, owners = load_source_map(output, mmap_mode="r")
         stack_path = manifest_path.parent / manifest["stack"]
-        stack_stamp = signature(stack_path)
-        if stack_stamp != manifest["stack_signature"]:
-            raise SourceMapError("The stacked image has changed since its source map was saved. Build a new stack.")
-        owners = np.load(manifest_path.parent / manifest["array"], mmap_mode="r", allow_pickle=False)
-        if (list(owners.shape) != manifest["shape"] or owners.dtype.name != manifest["dtype"]
-                or owners.dtype not in (np.dtype('uint16'), np.dtype('uint32'))
-                or owners.ndim not in (2, 3)):
-            raise SourceMapError("The source map does not match this stack. Build a new stack.")
+        stack_stamp = manifest["stack_signature"]
         height, width = owners.shape[:2]
         if not (0 <= x < width and 0 <= y < height):
             return SourceLookup(message="Click inside the stacked image.")

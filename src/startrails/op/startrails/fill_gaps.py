@@ -6,6 +6,7 @@ from torchvision.transforms import ToTensor
 import cv2
 
 from startrails.lib.artifacts import ArtifactTransaction
+from startrails.lib.denoise.mask import MaskHandler
 from startrails.lib.util import imwrite, Observable
 from startrails.models.fillGaps.model import UNet
 from startrails.lib.file import (
@@ -34,8 +35,11 @@ class FillGaps(Observable):
         self.patch_size = (ROI_SIZE, ROI_SIZE)
         self.stride = int(ROI_SIZE*0.75)
 
-    def fillGaps(self, file: OutputFile, fileFillGaps: OutputFile, fileFillGapsMask: OutputFile):
+    def fillGaps(self, file: OutputFile, fileFillGaps: OutputFile, fileFillGapsMask: OutputFile, *, sky_mask=None):
         input_full_image = cv2.imread(file.path, cv2.IMREAD_UNCHANGED)
+        if input_full_image is None:
+            raise ValueError(f"Failed to load image: {file.path}")
+        sky = MaskHandler.binary_region(sky_mask, input_full_image.shape[:2]) if sky_mask is not None else None
         input_dtype = input_full_image.dtype
         input_depth = 255 if input_dtype == np.uint8 else 65535
 
@@ -59,11 +63,18 @@ class FillGaps(Observable):
                 # Extract the patch from the large image
                 patch = input_full_image[y:y + self.patch_size[0], x:x + self.patch_size[1]]
                 patch_height, patch_width = patch.shape[:2]
+                region = sky[y:y + patch_height, x:x + patch_width] if sky is not None else None
+                if region is not None and not region.any():
+                    full_image[y:y + patch_height, x:x + patch_width] = patch
+                    continue
                 # The U-Net requires dimensions divisible by 16. Replicate edge
                 # pixels to keep every input at its trained patch size, even for
                 # images smaller than a patch, without adding a black border.
+                model_patch = patch.copy()
+                if region is not None:
+                    model_patch[~region] = 0
                 padded_patch = cv2.copyMakeBorder(
-                    patch, 0, self.patch_size[0] - patch_height,
+                    model_patch, 0, self.patch_size[0] - patch_height,
                     0, self.patch_size[1] - patch_width, cv2.BORDER_REPLICATE,
                 )
                 patch_tensor = transform(padded_patch, input_dtype).unsqueeze(0).to(self.device)
@@ -83,6 +94,8 @@ class FillGaps(Observable):
                 threshold_value = 64 if input_depth == 255 else 16384
                 mask = np.where((output_mask[0].cpu().numpy() * input_depth).astype(input_dtype)
                                 > threshold_value, input_depth, 0).astype(input_dtype)
+                if region is not None:
+                    mask[~region] = 0
 
                 # Apply mask
                 merged = output.copy()

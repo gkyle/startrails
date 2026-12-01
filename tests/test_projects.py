@@ -60,6 +60,30 @@ class ProjectTests(IsolatedTestCase):
         app.sortInputFiles(sortBy="name", sortOrder="asc")
         self.assertEqual(app.project.rawInputFiles, [later, earlier])
 
+    def test_middle_foreground_sort_and_remove_invalidate_completed_stacks(self):
+        app = self.make_app()
+        frames = [
+            InputFile("a.jpg", "a.jpg", timestamp=1),
+            InputFile("b.jpg", "b.jpg", timestamp=2),
+            InputFile("c.jpg", "c.jpg", timestamp=3),
+            InputFile("d.jpg", "d.jpg", timestamp=4),
+        ]
+        app.project.rawInputFiles = list(frames)
+        app.project.sky_mask_path = "mask.png"
+        app.project.include_foreground = False
+        app.project.outputFiles = [OutputFile("stack.tif", "stack.tif", "Stacked")]
+
+        app.sortInputFiles(sortBy="name", sortOrder="desc")
+
+        self.assertEqual(app.project.outputFiles, [])
+        self.assertEqual(app.project.processing_revision, 1)
+
+        app.project.outputFiles = [OutputFile("stack.tif", "stack.tif", "Stacked")]
+        app.removeInputFile(app.project.get_foreground_reference())
+
+        self.assertEqual(app.project.outputFiles, [])
+        self.assertEqual(app.project.processing_revision, 2)
+
     def test_explicit_zero_and_disabled_settings_survive_reload_and_processing(self):
         self.project.horizon_blend_percent = 0
         self.project.denoise_horizon_band = False
@@ -512,6 +536,8 @@ class ProjectTests(IsolatedTestCase):
         self.assertEqual(project.batchSize, 0)
         self.assertFalse(project.useGPU)
         self.assertFalse(project.streaksRemoved)
+        self.assertTrue(project.include_foreground)
+        self.assertIsNone(project.sky_mask_path)
         self.assertEqual(project.applied_corrections, 0)
         self.assertEqual(project.applied_corrections_signature, EMPTY_CORRECTIONS_SIGNATURE)
         self.assertFalse(project.corrections_pending())
