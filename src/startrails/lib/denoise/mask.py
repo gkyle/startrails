@@ -27,8 +27,15 @@ class MaskHandler:
         """Clip detected polygons to a binary processing region, dropping empty intersections."""
         clipped = []
         for polygon in polygons:
+            points = np.asarray(polygon, dtype=np.int32)
             raster = np.zeros(region.shape, dtype=np.uint8)
-            cv2.fillPoly(raster, [np.asarray(polygon, dtype=np.int32)], 1)
+            cv2.fillPoly(raster, [points], 1)
+            within_image = np.all((points >= 0) & (points < region.shape[::-1]))
+            if within_image and region[raster != 0].all():
+                # Keep editable vertices when no clipping is needed. Retracing a
+                # rasterized diagonal replaces a straight edge with pixel steps.
+                clipped.append(polygon)
+                continue
             raster[~region] = 0
             contours, _ = cv2.findContours(raster, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             clipped.extend(contour.reshape(-1, 2) for contour in contours if len(contour) >= 3)

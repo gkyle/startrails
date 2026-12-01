@@ -12,9 +12,22 @@ from support import IsolatedTestCase
 from startrails.op.startrails.detect_streaks import DetectStreaks, StreaksPredictor
 from startrails.op.startrails.export_masked_images import ExportMaskedImages
 from startrails.lib.file import InputFile
+from startrails.lib.denoise.mask import MaskHandler
 
 
 class PredictionBatchTests(IsolatedTestCase):
+    def test_sky_clipping_preserves_rotated_polygons_entirely_inside_sky(self):
+        polygon = np.array([[10, 10], [170, 62], [167, 72], [7, 20]], dtype=np.int32)
+        for all_sky in (True, False):
+            with self.subTest(all_sky=all_sky):
+                sky = np.ones((192, 192), dtype=np.bool_)
+                if not all_sky:
+                    sky[96:] = False
+                clipped = MaskHandler.clip_polygons([polygon], sky)
+                self.assertEqual(len(clipped), 1)
+                # Rotated box edges must not become pixel-staircase control points.
+                np.testing.assert_array_equal(clipped[0], polygon)
+
     def test_detection_masks_foreground_and_clips_crossing_predictions(self):
         detector = self.make_detector()
         path = self.root / "sky.png"
