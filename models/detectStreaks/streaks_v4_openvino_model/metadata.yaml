@@ -1,0 +1,18 @@
+stride: 32
+task: obb
+head: OBB
+batch: 1
+imgsz:
+- 512
+- 512
+names:
+  0: streak
+args:
+  data: null
+  batch: 1
+  fraction: 1.0
+  quantize: 16
+  nms: null
+  dynamic: true
+channels: 3
+end2end: false
