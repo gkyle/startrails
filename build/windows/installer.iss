@@ -18,6 +18,10 @@ AppPublisherURL=https://github.com/gkyle/startrails
 DefaultDirName={localappdata}\Programs\StarTrails
 DefaultGroupName=StarTrails AI
 PrivilegesRequired=lowest
+; uv's managed Python environments traverse user-created version junctions.
+; Child processes inherit this mitigation, which blocks those junctions (error 448).
+; This installer and uninstaller operate only with the current user's privileges.
+RedirectionGuard=no
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0.19045
