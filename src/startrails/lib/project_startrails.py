@@ -27,6 +27,7 @@ _PERSISTED_SETTING_DEFAULTS: Final[dict[str, str]] = {
     "batchSize": "batch_size",
     "useGPU": "use_gpu",
     "streaksRemoved": "streaks_removed",
+    "streaks_model": "streaks_model",
     **{name: name for name in _SKY_SETTING_NAMES},
 }
 
@@ -80,6 +81,7 @@ class Project(Unpickle):
         self.batchSize = batchSize
         self.useGPU = useGPU
         self.streaksRemoved = streaksRemoved
+        self.streaks_model = STARTRAILS_DEFAULTS.streaks_model
         self.applied_corrections: int = 0
         self.applied_corrections_signature: Optional[str] = EMPTY_CORRECTIONS_SIGNATURE
         for name in _SKY_SETTING_NAMES:
