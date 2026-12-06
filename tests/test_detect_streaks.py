@@ -12,10 +12,27 @@ from support import IsolatedTestCase
 from startrails.op.startrails.detect_streaks import DetectStreaks, StreaksPredictor
 from startrails.op.startrails.export_masked_images import ExportMaskedImages
 from startrails.lib.file import InputFile
+from startrails.paths import APPLICATION_DIR
 from startrails.lib.denoise.mask import MaskHandler
 
 
 class PredictionBatchTests(IsolatedTestCase):
+    def test_model_selection_uses_the_matching_cpu_or_accelerator_weights(self):
+        cases = (
+            ("v4", "cpu", "streaks_v4_openvino_model"),
+            ("v4", "cuda", "streaks_v4.pt"),
+            ("v3", "cpu", "streaks_openvino_model"),
+            ("v3", "mps", "streaks.pt"),
+        )
+        for name, device, filename in cases:
+            with (
+                self.subTest(model=name, device=device),
+                patch("startrails.op.startrails.detect_streaks.resolve_torch_device", return_value=torch.device(device)),
+                patch("startrails.op.startrails.detect_streaks.YOLO") as load,
+            ):
+                DetectStreaks(useGPU=device != "cpu", model_name=name)
+                load.assert_called_once_with(str(APPLICATION_DIR / "models/detectStreaks" / filename), task="obb")
+
     def test_sky_clipping_preserves_rotated_polygons_entirely_inside_sky(self):
         polygon = np.array([[10, 10], [170, 62], [167, 72], [7, 20]], dtype=np.int32)
         for all_sky in (True, False):

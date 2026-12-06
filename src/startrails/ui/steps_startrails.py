@@ -14,6 +14,7 @@ from startrails.lib.startrails.defaults import (
     MERGE_METHODS,
     PERCENT_SCALE,
     STARTRAILS_DEFAULTS,
+    STREAKS_MODELS,
     STREAKS_KEEP_INDEX,
     STREAKS_REMOVE_INDEX,
 )
@@ -58,6 +59,7 @@ class DetectSettings(QWidget):
             advanced_body = getattr(ui, "detectAdvancedBody", getattr(ui, "advancedBody", None))
 
             self.ui = SimpleNamespace(
+                model=ui.detectModel,
                 confidenceLabel=ui.detectConfidenceLabel,
                 confidence=ui.detectConfidence,
                 mergeLabel=ui.detectMergeLabel,
@@ -83,12 +85,27 @@ class DetectSettings(QWidget):
             self.ui.advancedToggle.setChecked(False)
             self._toggle_advanced(False)
         self.ui.useGPU.toggled.connect(self.suggest_device)
+        for name, model in STREAKS_MODELS.items():
+            self.ui.model.addItem(model.label, name)
         self.reset()
+        self.ui.model.currentIndexChanged.connect(self._on_model_changed)
+
+    def _on_model_changed(self, index):
+        if self.app is not None and hasattr(self.app, "project"):
+            self.app.project.streaks_model = self.ui.model.currentData()
+            self.app.saveProject()
 
     def _toggle_advanced(self, checked):
         toggle_advanced_settings(self, checked)
 
     def reset(self):
+        project = getattr(self.app, "project", None)
+        source = project if project is not None else Project()
+        index = self.ui.model.findData(source.streaks_model)
+        if index < 0:
+            raise ValueError(f"Unknown streak detection model: {source.streaks_model}")
+        with QSignalBlocker(self.ui.model):
+            self.ui.model.setCurrentIndex(index)
         self.ui.confidence.setValue(STARTRAILS_DEFAULTS.conf_threshold)
         self.ui.mergeThreshold.setValue(STARTRAILS_DEFAULTS.merge_threshold)
         self.ui.mergeMethod.setCurrentIndex(DEFAULT_MERGE_METHOD_INDEX)
@@ -123,6 +140,7 @@ class DetectSettings(QWidget):
         self.ui.error.clear()
         self.ui.error.hide()
         return dict(
+            model_name=self.ui.model.currentData(),
             confThreshold=self.ui.confidence.value(),
             mergeThreshold=self.ui.mergeThreshold.value(),
             mergeMethod=MERGE_METHODS[self.ui.mergeMethod.currentIndex()],

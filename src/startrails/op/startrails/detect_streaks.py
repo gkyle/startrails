@@ -22,6 +22,7 @@ from sahi.slicing import slice_image
 from startrails.lib.util import Observable
 from startrails.lib.file import InputFile
 from startrails.lib.denoise.mask import MaskHandler
+from startrails.lib.startrails.defaults import STARTRAILS_DEFAULTS, STREAKS_MODELS, STREAKS_TILE_SIZE
 from startrails.lib.gpu import resolve_torch_device
 from startrails.paths import APPLICATION_DIR
 
@@ -29,10 +30,8 @@ USE_GPU_IF_AVAILABLE = True
 logger = logging.getLogger(__name__)
 
 PATCH_OVERLAP = 0.2
-STREAKS_MODEL_PATH = str(APPLICATION_DIR / "models/detectStreaks/streaks.pt")
-STREAKS_MODEL_OPENVINO_PATH = str(APPLICATION_DIR / "models/detectStreaks/streaks_openvino_model")
 DETECT_BATCH_SIZE = 6
-ROI_SIZE = 512
+ROI_SIZE = STREAKS_TILE_SIZE
 
 
 class StreaksPredictor(OBBPredictor):
@@ -51,17 +50,19 @@ class StreaksPredictor(OBBPredictor):
 
 
 class DetectStreaks(Observable):
-    def __init__(self, useGPU=True):
+    def __init__(self, useGPU=True, *, model_name: str = STARTRAILS_DEFAULTS.streaks_model):
+        """Load the selected bundled detector; standalone callers default to v4L."""
         super().__init__()
+        if model_name not in STREAKS_MODELS:
+            raise ValueError(f"Unknown streak detection model: {model_name}")
+        selected = STREAKS_MODELS[model_name]
         self.device = str(resolve_torch_device(use_gpu=USE_GPU_IF_AVAILABLE and useGPU))
 
         # Prefer openvino/fp16 model variant if device is cpu
-        if self.device == 'cpu':
-            model_path = STREAKS_MODEL_OPENVINO_PATH
-        else:
-            model_path = STREAKS_MODEL_PATH
-        logger.info("Loading streak detector on %s from %s", self.device, model_path)
-        self.model = YOLO(model_path, task="obb")
+        relative_path = selected.openvino_path if self.device == 'cpu' else selected.weights_path
+        model_path = APPLICATION_DIR / "models" / relative_path
+        logger.info("Loading %s on %s from %s", selected.label, self.device, model_path)
+        self.model = YOLO(str(model_path), task="obb")
 
     def detectStreaks(self, srcFiles: List[InputFile], confThreshold, mergeMethod, mergeThreshold, *, sky_mask=None):
 

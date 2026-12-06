@@ -15,10 +15,10 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QFont, QFontDatabase, QGradient, QIcon,
     QImage, QKeySequence, QLinearGradient, QPainter,
     QPalette, QPixmap, QRadialGradient, QTransform)
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QDoubleSpinBox,
-    QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QPushButton, QSizePolicy, QToolButton, QVBoxLayout,
-    QWidget)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
+    QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
+    QLabel, QPushButton, QSizePolicy, QToolButton,
+    QVBoxLayout, QWidget)
 
 from startrails.ui.checkbox_label import CheckboxLabel
 from . import resources_rc
@@ -62,6 +62,25 @@ class Ui_DetectSettings(object):
         self.advancedLayout.setSpacing(6)
         self.advancedLayout.setObjectName(u"advancedLayout")
         self.advancedLayout.setContentsMargins(0, 0, 0, 0)
+        self.modelRow = QHBoxLayout()
+        self.modelRow.setSpacing(8)
+        self.modelRow.setObjectName(u"modelRow")
+        self.modelLabel = QLabel(self.advancedBody)
+        self.modelLabel.setObjectName(u"modelLabel")
+
+        self.modelRow.addWidget(self.modelLabel)
+
+        self.model = QComboBox(self.advancedBody)
+        self.model.setObjectName(u"model")
+        self.model.setMinimumContentsLength(10)
+        self.model.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+
+        self.modelRow.addWidget(self.model)
+
+        self.modelRow.setStretch(1, 1)
+
+        self.advancedLayout.addLayout(self.modelRow)
+
         self.fields = QGridLayout()
         self.fields.setSpacing(8)
         self.fields.setObjectName(u"fields")
@@ -156,6 +175,7 @@ class Ui_DetectSettings(object):
         self.layout.addWidget(self.error)
 
 #if QT_CONFIG(shortcut)
+        self.modelLabel.setBuddy(self.model)
         self.confidenceLabel.setBuddy(self.confidence)
         self.thresholdLabel.setBuddy(self.mergeThreshold)
         self.useGPULabel.setBuddy(self.useGPU)
@@ -175,6 +195,13 @@ class Ui_DetectSettings(object):
         self.advancedToggle.setAccessibleName(QCoreApplication.translate("DetectSettings", u"Advanced settings", None))
 #endif // QT_CONFIG(accessibility)
         self.advancedToggle.setText("")
+        self.modelLabel.setText(QCoreApplication.translate("DetectSettings", u"Model", None))
+#if QT_CONFIG(accessibility)
+        self.model.setAccessibleName(QCoreApplication.translate("DetectSettings", u"Streak detection model", None))
+#endif // QT_CONFIG(accessibility)
+#if QT_CONFIG(tooltip)
+        self.model.setToolTip(QCoreApplication.translate("DetectSettings", u"Choose the v4 large detector or the previous v3 nano detector.", None))
+#endif // QT_CONFIG(tooltip)
         self.confidenceLabel.setText(QCoreApplication.translate("DetectSettings", u"Confidence", None))
 #if QT_CONFIG(accessibility)
         self.confidence.setAccessibleName(QCoreApplication.translate("DetectSettings", u"Confidence threshold", None))
@@ -185,7 +212,7 @@ class Ui_DetectSettings(object):
 #if QT_CONFIG(tooltip)
         self.thresholdLabel.setToolTip(QCoreApplication.translate("DetectSettings", u"Merge threshold", None))
 #endif // QT_CONFIG(tooltip)
-        self.thresholdLabel.setText(QCoreApplication.translate("DetectSettings", u"Threshold", None))
+        self.thresholdLabel.setText(QCoreApplication.translate("DetectSettings", u"Merge Threshold", None))
 #if QT_CONFIG(accessibility)
         self.mergeThreshold.setAccessibleName(QCoreApplication.translate("DetectSettings", u"Merge threshold", None))
 #endif // QT_CONFIG(accessibility)

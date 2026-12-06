@@ -219,6 +219,7 @@ class DispatchTests(QtTestCase):
         ui.app.doDetectStreaks = lambda tick, **settings: calls.append(("detect", settings))
         ui.app.doStack = lambda remove, tick, **settings: calls.append(("stack", remove, settings))
         ui.sidebar.detect.ui.confidence.setValue(0.45)
+        ui.sidebar.detect.ui.model.setCurrentIndex(ui.sidebar.detect.ui.model.findData("v3"))
         ui.doDetectStreaks()
         # Duplicate submission is ignored while task is already enqueued
         ui.doDetectStreaks()
@@ -228,7 +229,9 @@ class DispatchTests(QtTestCase):
             ui.op_queue.workers[0].work()
 
         ui.sidebar.detect.ui.confidence.setValue(0.8)
+        ui.sidebar.detect.ui.model.setCurrentIndex(ui.sidebar.detect.ui.model.findData("v4"))
         ui.doDetectStreaks()
+        ui.sidebar.detect.ui.model.setCurrentIndex(ui.sidebar.detect.ui.model.findData("v3"))
         ui.sidebar.stack.ui.batchSize.setValue(6)
         ui.doStack()
         ui.sidebar.stack.ui.batchSize.setValue(17)
@@ -238,6 +241,8 @@ class DispatchTests(QtTestCase):
                 worker.work()
         self.assertEqual(calls[0][1]["confThreshold"], 0.45)
         self.assertEqual(calls[1][1]["confThreshold"], 0.8)
+        self.assertEqual(calls[0][1]["model_name"], "v3")
+        self.assertEqual(calls[1][1]["model_name"], "v4")
         self.assertFalse(calls[2][1])
         self.assertEqual(calls[2][2]["batchSize"], 6)
 

@@ -393,11 +393,11 @@ class StarTrailsWorkflow(Workflow, SkyMaskingWorkflowMixin):
         self.save_project()
         return preferred_stacked_output(project.outputFiles)
 
-    def doDetectStreaks(self, progressBar, useGPU, confThreshold, mergeMethod, mergeThreshold) -> None:
+    def doDetectStreaks(self, progressBar, useGPU, confThreshold, mergeMethod, mergeThreshold, *, model_name: str) -> None:
         sky_mask = self._processing_sky_mask()
         import startrails.app as app_module
         dsm_module = getattr(app_module, "dsm", getattr(self.app, "dsm", dsm))
-        detectStreaks = dsm_module.DetectStreaks(useGPU)
+        detectStreaks = dsm_module.DetectStreaks(useGPU, model_name=model_name)
         self._guard_operation(detectStreaks)
         detectStreaks.addObserver(progressBar)
         self.app.activeOperation = detectStreaks

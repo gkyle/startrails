@@ -43,6 +43,26 @@ DEFAULT_MERGE_METHOD: Final[str] = MERGE_METHOD_GREEDY_NMM
 DEFAULT_MERGE_METHOD_INDEX: Final[int] = 1
 
 PERCENT_SCALE: Final[float] = 100.0
+STREAKS_TILE_SIZE: Final[int] = 512
+
+
+@dataclass(frozen=True)
+class StreaksModel:
+    """Bundled detector identity and paths relative to the models directory."""
+
+    label: str
+    weights_path: str
+    openvino_path: str
+
+
+STREAKS_MODELS: Final[dict[str, StreaksModel]] = {
+    "v4": StreaksModel(
+        "Detect Streaks v4L", "detectStreaks/streaks_v4.pt", "detectStreaks/streaks_v4_openvino_model",
+    ),
+    "v3": StreaksModel(
+        "Detect Streaks v3N", "detectStreaks/streaks.pt", "detectStreaks/streaks_openvino_model",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -68,6 +88,7 @@ class StartrailsSettings:
     mask_foliage_protection: bool = True
 
     # Streak detection defaults
+    streaks_model: str = "v4"
     conf_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD
     merge_threshold: float = DEFAULT_MERGE_THRESHOLD
     merge_method: str = DEFAULT_MERGE_METHOD
