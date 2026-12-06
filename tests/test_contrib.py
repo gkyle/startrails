@@ -6,6 +6,9 @@ import os
 import tempfile
 import urllib.error
 from concurrent.futures import CancelledError
+from email.parser import BytesParser
+from email.policy import default
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
@@ -77,6 +80,63 @@ class ContribTests(TestCase):
             os.mkdir(sub)
             with self.assertRaises(ArchiveError):
                 package_training_directory(temp_dir)
+
+    def test_package_limits_select_complete_examples(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            for name in ("a.jpg", "a.txt", "b.jpg", "b.txt"):
+                Path(temp_dir, name).write_bytes(b"sample")
+            for limit_name, limit in (("MAX_ZIP_ENTRIES_COUNT", 2), ("MAX_DECLARED_UNCOMPRESSED_BYTES", 12)):
+                with (
+                    self.subTest(limit=limit_name),
+                    patch(f"startrails.lib.contrib.{limit_name}", limit),
+                    patch("startrails.lib.contrib.random.shuffle", side_effect=lambda groups: groups.reverse()),
+                ):
+                    archive, count = package_training_directory(temp_dir)
+                    self.assertEqual(count, 2)
+                    with zipfile.ZipFile(io.BytesIO(archive)) as zf:
+                        self.assertEqual(set(zf.namelist()), {"b.jpg", "b.txt"})
+
+    def test_submit_trims_complete_examples_to_actual_multipart_limit(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            for name in ("a.jpg", "a.txt", "b.jpg", "b.txt", "c.jpg", "c.txt"):
+                Path(temp_dir, name).write_bytes(os.urandom(128))
+            archive, _ = package_training_directory(temp_dir)
+        client = ContributionClient()
+        fields = {"project": "startrails", "training_set": "streaks", "user_comments": "é" * 100}
+        full_body, _ = build_multipart_payload(fields, archive, boundary="-" * 54)
+        limit = len(full_body) - 1
+        with (
+            patch("startrails.lib.contrib.MAX_UPLOAD_REQUEST_BYTES", limit),
+            patch("startrails.lib.contrib.random.shuffle", side_effect=lambda groups: groups.reverse()),
+            patch.object(client, "get_challenge", return_value={"challenge": "token", "difficulty_bits": 1}),
+            patch("startrails.lib.contrib.solve_pow", return_value=0),
+            patch.object(client, "upload_contribution", return_value={"status": "accepted"}) as upload,
+        ):
+            client.submit_bundle(archive, user_comments="é" * 100)
+
+        body, content_type = upload.call_args.args[:2]
+        self.assertLessEqual(len(body), limit)
+        message = BytesParser(policy=default).parsebytes(
+            f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode() + body
+        )
+        zipped = next(part.get_payload(decode=True) for part in message.iter_parts() if part.get_filename())
+        with zipfile.ZipFile(io.BytesIO(zipped)) as zf:
+            names = set(zf.namelist())
+        self.assertEqual(names, {"b.jpg", "b.txt", "c.jpg", "c.txt"})
+
+    def test_oversized_sky_pair_fails_before_requesting_challenge(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            Path(temp_dir, "image.jpg").write_bytes(os.urandom(128))
+            Path(temp_dir, "mask.png").write_bytes(os.urandom(128))
+            archive, _ = package_training_directory(temp_dir)
+        client = ContributionClient()
+        with (
+            patch("startrails.lib.contrib.MAX_UPLOAD_REQUEST_BYTES", 400),
+            patch.object(client, "get_challenge") as challenge,
+        ):
+            with self.assertRaisesRegex(ArchiveError, "No complete training example"):
+                client.submit_bundle(archive, training_set="sky_segmentation")
+            challenge.assert_not_called()
 
     def test_build_multipart_payload(self):
         fields = {
