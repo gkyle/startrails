@@ -5,7 +5,11 @@ and project persistence share the same authoritative settings contracts.
 """
 
 from dataclasses import dataclass
+import json
+from pathlib import Path
 from typing import Final, Optional, Tuple
+
+from startrails.paths import APPLICATION_DIR
 
 # Project identity and extension constants
 PROJECT_TYPE_STARTRAILS: Final[str] = "startrails"
@@ -60,17 +64,55 @@ class StreaksModel:
     openvino_path: str
 
 
-STREAKS_MODELS: Final[dict[str, StreaksModel]] = {
-    "v4N": StreaksModel(
-        "Detect Streaks v4N", "detectStreaks/streaks_v4n.pt", "detectStreaks/streaks_v4n_openvino_model",
-    ),
-    "v4L": StreaksModel(
-        "Detect Streaks v4L", "detectStreaks/streaks_v4l.pt", "detectStreaks/streaks_v4l_openvino_model",
-    ),
-    "v3": StreaksModel(
-        "Detect Streaks v3N", "detectStreaks/streaks.pt", "detectStreaks/streaks_openvino_model",
-    ),
-}
+STREAKS_CONFIG_PATH: Final[Path] = APPLICATION_DIR / "models" / "detectStreaks" / "config.json"
+
+
+def _resolve_model_relative_path(filename: str) -> str:
+    path = Path(filename)
+    if path.parts and path.parts[0] == "detectStreaks":
+        return str(path)
+    return str(Path("detectStreaks") / path)
+
+
+def load_streaks_models_config(
+    config_path: Optional[Path] = None,
+) -> tuple[dict[str, StreaksModel], str]:
+    """Load available detectStreaks models and default model key from config.json."""
+    target = config_path if config_path is not None else STREAKS_CONFIG_PATH
+    data = json.loads(target.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"Invalid streaks model config in {target}: expected a JSON object.")
+
+    raw_models = data.get("models")
+    if not isinstance(raw_models, dict) or not raw_models:
+        raise ValueError(f"Invalid streaks model config in {target}: 'models' must be a non-empty object.")
+
+    models: dict[str, StreaksModel] = {}
+    for key, entry in raw_models.items():
+        if not isinstance(key, str) or not key or not isinstance(entry, dict):
+            raise ValueError(f"Invalid model entry {key!r} in {target}.")
+        label = entry.get("label")
+        gpu = entry.get("gpu")
+        cpu = entry.get("cpu")
+        if not all(isinstance(v, str) and v for v in (label, gpu, cpu)):
+            raise ValueError(
+                f"Model {key!r} in {target} must define non-empty string 'label', 'gpu', and 'cpu' fields."
+            )
+        models[key] = StreaksModel(
+            label=label,
+            weights_path=_resolve_model_relative_path(gpu),
+            openvino_path=_resolve_model_relative_path(cpu),
+        )
+
+    default_model = data.get("default")
+    if not isinstance(default_model, str) or default_model not in models:
+        raise ValueError(
+            f"Invalid default model {default_model!r} in {target}: must match one of {tuple(models)}."
+        )
+    return models, default_model
+
+
+STREAKS_MODELS, DEFAULT_STREAKS_MODEL = load_streaks_models_config()
 
 
 @dataclass(frozen=True)
@@ -96,7 +138,7 @@ class StartrailsSettings:
     mask_foliage_protection: bool = True
 
     # Streak detection defaults
-    streaks_model: str = "v4N"
+    streaks_model: str = DEFAULT_STREAKS_MODEL
     conf_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD
     merge_threshold: float = DEFAULT_MERGE_THRESHOLD
     merge_method: str = DEFAULT_MERGE_METHOD

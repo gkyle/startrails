@@ -217,3 +217,35 @@ class PredictionBatchTests(IsolatedTestCase):
         for mask in frame.streaksMasks:
             self.assertEqual(mask.shape, (4, 2))
             self.assertTrue(np.issubdtype(mask.dtype, np.integer))
+
+    def test_load_streaks_models_config_reads_custom_and_bundled_configs(self):
+        import json
+        from startrails.lib.startrails.defaults import load_streaks_models_config
+
+        models, default_key = load_streaks_models_config()
+        self.assertEqual(default_key, "v4N")
+        self.assertEqual(tuple(models.keys()), ("v4N", "v4L", "v3"))
+
+        custom_cfg = self.root / "config.json"
+        custom_cfg.write_text(
+            json.dumps({
+                "default": "custom",
+                "models": {
+                    "custom": {
+                        "label": "Custom Model",
+                        "gpu": "custom.pt",
+                        "cpu": "custom_openvino_model",
+                    }
+                },
+            }),
+            encoding="utf-8",
+        )
+        custom_models, custom_default = load_streaks_models_config(custom_cfg)
+        self.assertEqual(custom_default, "custom")
+        self.assertEqual(custom_models["custom"].label, "Custom Model")
+        self.assertEqual(custom_models["custom"].weights_path, "detectStreaks/custom.pt")
+        self.assertEqual(custom_models["custom"].openvino_path, "detectStreaks/custom_openvino_model")
+
+        custom_cfg.write_text(json.dumps({"default": "missing", "models": {"a": {"label": "A", "gpu": "a.pt", "cpu": "a_ov"}}}), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            load_streaks_models_config(custom_cfg)
