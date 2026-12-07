@@ -107,7 +107,6 @@
         <item>
          <widget class="QComboBox" name="model">
           <property name="accessibleName"><string>Streak detection model</string></property>
-          <property name="toolTip"><string>Choose the v4 large detector or the previous v3 nano detector.</string></property>
           <property name="minimumContentsLength"><number>10</number></property>
           <property name="sizeAdjustPolicy"><enum>QComboBox::SizeAdjustPolicy::AdjustToMinimumContentsLengthWithIcon</enum></property>
          </widget>

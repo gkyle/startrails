@@ -106,6 +106,10 @@ class Project(Unpickle):
                     or (field_name in _EMPTY_STRING_SETTINGS and value == "")):
                 setattr(self, field_name, getattr(STARTRAILS_DEFAULTS, default_name))
 
+        # Projects saved before size-specific model IDs used v4 for the large detector.
+        if self.streaks_model == "v4":
+            self.streaks_model = "v4L"
+
         for name, default in (("sky_mask_path", None), ("sky_reference_id", None), ("processing_revision", 0)):
             if not hasattr(self, name):
                 setattr(self, name, default)

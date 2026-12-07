@@ -51,7 +51,7 @@ class StreaksPredictor(OBBPredictor):
 
 class DetectStreaks(Observable):
     def __init__(self, useGPU=True, *, model_name: str = STARTRAILS_DEFAULTS.streaks_model):
-        """Load the selected bundled detector; standalone callers default to v4L."""
+        """Load the selected bundled detector; standalone callers default to v4N."""
         super().__init__()
         if model_name not in STREAKS_MODELS:
             raise ValueError(f"Unknown streak detection model: {model_name}")

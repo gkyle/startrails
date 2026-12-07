@@ -31,6 +31,7 @@ class DispatchTests(QtTestCase):
         project = Project(rawInputFiles=files)
         app = SimpleNamespace(
             project=project,
+            saveProject=lambda: None,
             getWindowSettings=lambda: {},
             getInputFileList=lambda: project.rawInputFiles,
             stackSuggestBatchSize=lambda file, gpu: (8, 1024**3, False),
@@ -229,7 +230,7 @@ class DispatchTests(QtTestCase):
             ui.op_queue.workers[0].work()
 
         ui.sidebar.detect.ui.confidence.setValue(0.8)
-        ui.sidebar.detect.ui.model.setCurrentIndex(ui.sidebar.detect.ui.model.findData("v4"))
+        ui.sidebar.detect.ui.model.setCurrentIndex(ui.sidebar.detect.ui.model.findData("v4L"))
         ui.doDetectStreaks()
         ui.sidebar.detect.ui.model.setCurrentIndex(ui.sidebar.detect.ui.model.findData("v3"))
         ui.sidebar.stack.ui.batchSize.setValue(6)
@@ -242,7 +243,7 @@ class DispatchTests(QtTestCase):
         self.assertEqual(calls[0][1]["confThreshold"], 0.45)
         self.assertEqual(calls[1][1]["confThreshold"], 0.8)
         self.assertEqual(calls[0][1]["model_name"], "v3")
-        self.assertEqual(calls[1][1]["model_name"], "v4")
+        self.assertEqual(calls[1][1]["model_name"], "v4L")
         self.assertFalse(calls[2][1])
         self.assertEqual(calls[2][2]["batchSize"], 6)
 

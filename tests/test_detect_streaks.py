@@ -19,8 +19,10 @@ from startrails.lib.denoise.mask import MaskHandler
 class PredictionBatchTests(IsolatedTestCase):
     def test_model_selection_uses_the_matching_cpu_or_accelerator_weights(self):
         cases = (
-            ("v4", "cpu", "streaks_v4_openvino_model"),
-            ("v4", "cuda", "streaks_v4.pt"),
+            ("v4N", "cpu", "streaks_v4n_openvino_model"),
+            ("v4N", "cuda", "streaks_v4n.pt"),
+            ("v4L", "cpu", "streaks_v4l_openvino_model"),
+            ("v4L", "cuda", "streaks_v4l.pt"),
             ("v3", "cpu", "streaks_openvino_model"),
             ("v3", "mps", "streaks.pt"),
         )

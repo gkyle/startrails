@@ -56,8 +56,11 @@ class StreaksModel:
 
 
 STREAKS_MODELS: Final[dict[str, StreaksModel]] = {
-    "v4": StreaksModel(
-        "Detect Streaks v4L", "detectStreaks/streaks_v4.pt", "detectStreaks/streaks_v4_openvino_model",
+    "v4N": StreaksModel(
+        "Detect Streaks v4N", "detectStreaks/streaks_v4n.pt", "detectStreaks/streaks_v4n_openvino_model",
+    ),
+    "v4L": StreaksModel(
+        "Detect Streaks v4L", "detectStreaks/streaks_v4l.pt", "detectStreaks/streaks_v4l_openvino_model",
     ),
     "v3": StreaksModel(
         "Detect Streaks v3N", "detectStreaks/streaks.pt", "detectStreaks/streaks_openvino_model",
@@ -88,7 +91,7 @@ class StartrailsSettings:
     mask_foliage_protection: bool = True
 
     # Streak detection defaults
-    streaks_model: str = "v4"
+    streaks_model: str = "v4N"
     conf_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD
     merge_threshold: float = DEFAULT_MERGE_THRESHOLD
     merge_method: str = DEFAULT_MERGE_METHOD
