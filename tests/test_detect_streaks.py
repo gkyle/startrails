@@ -19,8 +19,10 @@ from startrails.lib.denoise.mask import MaskHandler
 class PredictionBatchTests(IsolatedTestCase):
     def test_model_selection_uses_the_matching_cpu_or_accelerator_weights(self):
         cases = (
-            ("v4", "cpu", "streaks_v4_openvino_model"),
-            ("v4", "cuda", "streaks_v4.pt"),
+            ("v4N", "cpu", "streaks_v4n_openvino_model"),
+            ("v4N", "cuda", "streaks_v4n.pt"),
+            ("v4L", "cpu", "streaks_v4l_openvino_model"),
+            ("v4L", "cuda", "streaks_v4l.pt"),
             ("v3", "cpu", "streaks_openvino_model"),
             ("v3", "mps", "streaks.pt"),
         )
@@ -179,3 +181,71 @@ class PredictionBatchTests(IsolatedTestCase):
         detector.model.side_effect = infer
         self.assertEqual(detector.predict(images, conf=0.25, batchSize=2, imgsz=512), list(range(5)))
         self.assertEqual(batches, [[0, 1], [2, 3], [4]])
+
+    def test_collinear_merge_mode_keeps_crossing_streaks_separate(self):
+        detector = self.make_detector()
+        path = self.root / "crossing.png"
+        self.assertTrue(cv2.imwrite(str(path), np.full((64, 64, 3), 120, np.uint8)))
+        frame = InputFile(path.name, str(path))
+
+        # Two crossing OBBs in padded coordinates (BORDER = 128).
+        border = 128
+        quad_h = np.array([[10, 28], [54, 28], [54, 36], [10, 36]], dtype=np.float32) + border
+        quad_v = np.array([[28, 10], [36, 10], [36, 54], [28, 54]], dtype=np.float32) + border
+
+        class FakeObb:
+            def __init__(self, quads, confs):
+                self.xyxyxyxy = torch.tensor(quads)
+                self.conf = torch.tensor(confs)
+
+            def __len__(self):
+                return len(self.conf)
+
+        obb_obj = FakeObb(np.stack([quad_h, quad_v]), [0.9, 0.85])
+        empty_res = SimpleNamespace(obb=FakeObb(np.zeros((0, 4, 2), dtype=np.float32), []))
+        std_res = SimpleNamespace(obb=obb_obj)
+
+        def fake_predict(images, **kwargs):
+            if len(images) == 1 and kwargs.get("imgsz", 0) > 512:
+                return [std_res]
+            return [empty_res] * len(images)
+
+        with patch.object(detector, "predict", side_effect=fake_predict):
+            detector.detectStreaks([frame], 0.3, "COLLINEAR", 0.2)
+
+        self.assertEqual(len(frame.streaksMasks), 2)
+        for mask in frame.streaksMasks:
+            self.assertEqual(mask.shape, (4, 2))
+            self.assertTrue(np.issubdtype(mask.dtype, np.integer))
+
+    def test_load_streaks_models_config_reads_custom_and_bundled_configs(self):
+        import json
+        from startrails.lib.startrails.defaults import load_streaks_models_config
+
+        models, default_key = load_streaks_models_config()
+        self.assertEqual(default_key, "v4N")
+        self.assertEqual(tuple(models.keys()), ("v4N", "v4L", "v3"))
+
+        custom_cfg = self.root / "config.json"
+        custom_cfg.write_text(
+            json.dumps({
+                "default": "custom",
+                "models": {
+                    "custom": {
+                        "label": "Custom Model",
+                        "gpu": "custom.pt",
+                        "cpu": "custom_openvino_model",
+                    }
+                },
+            }),
+            encoding="utf-8",
+        )
+        custom_models, custom_default = load_streaks_models_config(custom_cfg)
+        self.assertEqual(custom_default, "custom")
+        self.assertEqual(custom_models["custom"].label, "Custom Model")
+        self.assertEqual(custom_models["custom"].weights_path, "detectStreaks/custom.pt")
+        self.assertEqual(custom_models["custom"].openvino_path, "detectStreaks/custom_openvino_model")
+
+        custom_cfg.write_text(json.dumps({"default": "missing", "models": {"a": {"label": "A", "gpu": "a.pt", "cpu": "a_ov"}}}), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            load_streaks_models_config(custom_cfg)

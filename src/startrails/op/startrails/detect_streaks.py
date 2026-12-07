@@ -22,8 +22,16 @@ from sahi.slicing import slice_image
 from startrails.lib.util import Observable
 from startrails.lib.file import InputFile
 from startrails.lib.denoise.mask import MaskHandler
-from startrails.lib.startrails.defaults import STARTRAILS_DEFAULTS, STREAKS_MODELS, STREAKS_TILE_SIZE
+from startrails.lib.startrails.defaults import (
+    MERGE_METHOD_COLLINEAR,
+    MERGE_METHOD_GREEDY_NMM,
+    MERGE_METHOD_NMS,
+    STARTRAILS_DEFAULTS,
+    STREAKS_MODELS,
+    STREAKS_TILE_SIZE,
+)
 from startrails.lib.gpu import resolve_torch_device
+from startrails.op.startrails.obb_merge import merge_collinear_obbs
 from startrails.paths import APPLICATION_DIR
 
 USE_GPU_IF_AVAILABLE = True
@@ -51,7 +59,7 @@ class StreaksPredictor(OBBPredictor):
 
 class DetectStreaks(Observable):
     def __init__(self, useGPU=True, *, model_name: str = STARTRAILS_DEFAULTS.streaks_model):
-        """Load the selected bundled detector; standalone callers default to v4L."""
+        """Load the selected bundled detector; defaults to the configured default model."""
         super().__init__()
         if model_name not in STREAKS_MODELS:
             raise ValueError(f"Unknown streak detection model: {model_name}")
@@ -146,42 +154,64 @@ class DetectStreaks(Observable):
                 images.append(image.image)
 
             yoloBatchResults = self.predict(images, conf=confThreshold, batchSize=16, imgsz=ROI_SIZE)
-            sahiPredictions = []
-            objectPredictions = []
-            for i in range(len(sliceImageResult.sliced_image_list)):
-                sahiPrediction = yolo2sahi(yoloBatchResults[i], np.shape(
-                    img), sliceImageResult.starting_pixels[i], postProcessMethod)
-                if not sahiPrediction is None and len(sahiPrediction) > 0:
-                    sahiPredictions += sahiPrediction
-
-            for sahiPrediction in sahiPredictions:
-                shiftedPrediction = sahiPrediction.get_shifted_object_prediction()
-                shiftedPrediction.obb = sahiPrediction.obb
-                objectPredictions.append(shiftedPrediction)
-
             # standard prediction, downscaled
             imgsz = ROI_SIZE * 3
             yoloStdResult = self.predict([img], conf=confThreshold, batchSize=1, imgsz=imgsz)
-            sahiStdResult = yolo2sahi(yoloStdResult[0], np.shape(img), [0, 0], postProcessMethod)
-            for sahiPrediction in sahiStdResult:
-                shiftedPrediction = sahiPrediction.get_shifted_object_prediction()
-                shiftedPrediction.obb = sahiPrediction.obb
-                objectPredictions.append(shiftedPrediction)
 
-            if postProcessMethod == "GREEDYNMM":
-                postprocess = GreedyNMMPostprocess(mergeThreshold, "IOS", True)
-            elif postProcessMethod == "NMS":
-                postprocess = NMSPostprocess(mergeThreshold, "IOU", True)
-            elif postProcessMethod == "NMM":
-                postprocess = NMMPostprocess(mergeThreshold, "IOS", True)
+            if postProcessMethod == MERGE_METHOD_COLLINEAR:
+                raw_items = []
+                for i in range(len(sliceImageResult.sliced_image_list)):
+                    raw_items.extend(_extract_shifted_obbs(yoloBatchResults[i], sliceImageResult.starting_pixels[i]))
+                if yoloStdResult:
+                    raw_items.extend(_extract_shifted_obbs(yoloStdResult[0], (0, 0)))
 
-            # combine
-            if self.shouldInterrupt():
-                raise CancelledError()
-            processedObjectPredictions = postprocess(objectPredictions)
-            if self.shouldInterrupt():
-                raise CancelledError()
-            masks = processResults(processedObjectPredictions, BORDER)
+                if self.shouldInterrupt():
+                    raise CancelledError()
+                merged = merge_collinear_obbs(raw_items, ios_thresh=mergeThreshold)
+                if self.shouldInterrupt():
+                    raise CancelledError()
+                masks = [np.rint(quad).astype(int) - BORDER for quad, _conf in merged]
+            else:
+                sahiPredictions = []
+                objectPredictions = []
+                for i in range(len(sliceImageResult.sliced_image_list)):
+                    sahiPrediction = yolo2sahi(
+                        yoloBatchResults[i],
+                        np.shape(img),
+                        sliceImageResult.starting_pixels[i],
+                        postProcessMethod,
+                    )
+                    if sahiPrediction is not None and len(sahiPrediction) > 0:
+                        sahiPredictions += sahiPrediction
+
+                for sahiPrediction in sahiPredictions:
+                    shiftedPrediction = sahiPrediction.get_shifted_object_prediction()
+                    shiftedPrediction.obb = sahiPrediction.obb
+                    objectPredictions.append(shiftedPrediction)
+
+                sahiStdResult = yolo2sahi(yoloStdResult[0], np.shape(img), [0, 0], postProcessMethod)
+                for sahiPrediction in sahiStdResult:
+                    shiftedPrediction = sahiPrediction.get_shifted_object_prediction()
+                    shiftedPrediction.obb = sahiPrediction.obb
+                    objectPredictions.append(shiftedPrediction)
+
+                if postProcessMethod == MERGE_METHOD_GREEDY_NMM:
+                    postprocess = GreedyNMMPostprocess(mergeThreshold, "IOS", True)
+                elif postProcessMethod == MERGE_METHOD_NMS:
+                    postprocess = NMSPostprocess(mergeThreshold, "IOU", True)
+                elif postProcessMethod == "NMM":
+                    postprocess = NMMPostprocess(mergeThreshold, "IOS", True)
+                else:
+                    raise ValueError(f"Unsupported merge method: {postProcessMethod}")
+
+                # combine
+                if self.shouldInterrupt():
+                    raise CancelledError()
+                processedObjectPredictions = postprocess(objectPredictions)
+                if self.shouldInterrupt():
+                    raise CancelledError()
+                masks = processResults(processedObjectPredictions, BORDER)
+
             clippedMasks = MaskHandler.clip_polygons(masks, sky) if sky is not None else masks
             if self.shouldInterrupt():
                 raise CancelledError()
@@ -198,6 +228,16 @@ class DetectStreaks(Observable):
             raise
 
         return file
+
+
+def _extract_shifted_obbs(result, shift_xy) -> list[tuple[np.ndarray, float]]:
+    """Extract ``(quad_4x2, conf)`` pairs from a YOLO OBB result shifted by ``shift_xy``."""
+    if result is None or getattr(result, "obb", None) is None or len(result.obb) == 0:
+        return []
+    quads = np.asarray(result.obb.xyxyxyxy.cpu().numpy(), dtype=np.float64)
+    confs = np.asarray(result.obb.conf.cpu().numpy(), dtype=np.float64)
+    offset = np.array([shift_xy[0], shift_xy[1]], dtype=np.float64)
+    return [(quads[i] + offset, float(confs[i])) for i in range(len(quads))]
 
 
 def bbox(points):

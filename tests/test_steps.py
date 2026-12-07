@@ -25,11 +25,11 @@ from startrails.ui.steps_denoise import (
 
 
 class SettingsTests(QtTestCase):
-    def test_streak_model_choice_defaults_to_v4_and_survives_project_reload(self):
+    def test_streak_model_choice_defaults_to_v4n_and_survives_project_reload(self):
         app = self.make_app()
         settings = DetectSettings(app)
-        self.assertEqual(settings.values()["model_name"], "v4")
-        self.assertEqual(settings.ui.model.currentText(), "Detect Streaks v4L")
+        self.assertEqual(settings.values()["model_name"], "v4N")
+        self.assertEqual(settings.ui.model.currentText(), "Detect Streaks v4N")
         settings.ui.model.setCurrentIndex(settings.ui.model.findData("v3"))
         self.assertEqual(settings.values()["model_name"], "v3")
         self.assertEqual(settings.ui.model.currentText(), "Detect Streaks v3N")

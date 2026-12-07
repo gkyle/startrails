@@ -1,0 +1,20 @@
+{
+  "default": "v4N",
+  "models": {
+    "v4N": {
+      "label": "Detect Streaks v4N",
+      "gpu": "streaks_v4n.pt",
+      "cpu": "streaks_v4n_openvino_model"
+    },
+    "v4L": {
+      "label": "Detect Streaks v4L",
+      "gpu": "streaks_v4l.pt",
+      "cpu": "streaks_v4l_openvino_model"
+    },
+    "v3": {
+      "label": "Detect Streaks v3N",
+      "gpu": "streaks.pt",
+      "cpu": "streaks_openvino_model"
+    }
+  }
+}

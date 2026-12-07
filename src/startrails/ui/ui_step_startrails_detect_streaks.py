@@ -16,12 +16,12 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QImage, QKeySequence, QLinearGradient, QPainter,
     QPalette, QPixmap, QRadialGradient, QTransform)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
-    QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
-    QLabel, QPushButton, QSizePolicy, QToolButton,
-    QVBoxLayout, QWidget)
+    QDoubleSpinBox, QFrame, QHBoxLayout, QLabel,
+    QPushButton, QSizePolicy, QToolButton, QVBoxLayout,
+    QWidget)
 
 from startrails.ui.checkbox_label import CheckboxLabel
-from . import resources_rc
+import resources_rc
 
 class Ui_DetectSettings(object):
     def setupUi(self, DetectSettings):
@@ -81,14 +81,16 @@ class Ui_DetectSettings(object):
 
         self.advancedLayout.addLayout(self.modelRow)
 
-        self.fields = QGridLayout()
+        self.fields = QVBoxLayout()
         self.fields.setSpacing(8)
         self.fields.setObjectName(u"fields")
         self.fields.setContentsMargins(0, 0, 0, 0)
+        self.confidenceRow = QHBoxLayout()
+        self.confidenceRow.setObjectName(u"confidenceRow")
         self.confidenceLabel = QLabel(self.advancedBody)
         self.confidenceLabel.setObjectName(u"confidenceLabel")
 
-        self.fields.addWidget(self.confidenceLabel, 0, 0, 1, 1)
+        self.confidenceRow.addWidget(self.confidenceLabel)
 
         self.confidence = QDoubleSpinBox(self.advancedBody)
         self.confidence.setObjectName(u"confidence")
@@ -97,12 +99,17 @@ class Ui_DetectSettings(object):
         self.confidence.setSingleStep(0.050000000000000)
         self.confidence.setValue(0.300000000000000)
 
-        self.fields.addWidget(self.confidence, 0, 1, 1, 1, Qt.AlignmentFlag.AlignRight)
+        self.confidenceRow.addWidget(self.confidence, 0, Qt.AlignmentFlag.AlignRight)
 
+
+        self.fields.addLayout(self.confidenceRow)
+
+        self.mergeRow = QHBoxLayout()
+        self.mergeRow.setObjectName(u"mergeRow")
         self.mergeLabel = QLabel(self.advancedBody)
         self.mergeLabel.setObjectName(u"mergeLabel")
 
-        self.fields.addWidget(self.mergeLabel, 1, 0, 1, 1)
+        self.mergeRow.addWidget(self.mergeLabel)
 
         self.detectMergeContainer = QFrame(self.advancedBody)
         self.detectMergeContainer.setObjectName(u"detectMergeContainer")
@@ -129,13 +136,26 @@ class Ui_DetectSettings(object):
 
         self.detectMergeLayout.addWidget(self.detectMergeNMM)
 
+        self.detectMergeCollinear = QPushButton(self.detectMergeContainer)
+        self.detectMergeGroup.addButton(self.detectMergeCollinear)
+        self.detectMergeCollinear.setObjectName(u"detectMergeCollinear")
+        self.detectMergeCollinear.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.detectMergeCollinear.setCheckable(True)
 
-        self.fields.addWidget(self.detectMergeContainer, 1, 1, 1, 1, Qt.AlignmentFlag.AlignRight)
+        self.detectMergeLayout.addWidget(self.detectMergeCollinear)
 
+
+        self.mergeRow.addWidget(self.detectMergeContainer, 0, Qt.AlignmentFlag.AlignRight)
+
+
+        self.fields.addLayout(self.mergeRow)
+
+        self.thresholdRow = QHBoxLayout()
+        self.thresholdRow.setObjectName(u"thresholdRow")
         self.thresholdLabel = QLabel(self.advancedBody)
         self.thresholdLabel.setObjectName(u"thresholdLabel")
 
-        self.fields.addWidget(self.thresholdLabel, 2, 0, 1, 1)
+        self.thresholdRow.addWidget(self.thresholdLabel)
 
         self.mergeThreshold = QDoubleSpinBox(self.advancedBody)
         self.mergeThreshold.setObjectName(u"mergeThreshold")
@@ -144,13 +164,18 @@ class Ui_DetectSettings(object):
         self.mergeThreshold.setSingleStep(0.050000000000000)
         self.mergeThreshold.setValue(0.200000000000000)
 
-        self.fields.addWidget(self.mergeThreshold, 2, 1, 1, 1, Qt.AlignmentFlag.AlignRight)
+        self.thresholdRow.addWidget(self.mergeThreshold, 0, Qt.AlignmentFlag.AlignRight)
 
+
+        self.fields.addLayout(self.thresholdRow)
+
+        self.useGPURow = QHBoxLayout()
+        self.useGPURow.setObjectName(u"useGPURow")
         self.useGPULabel = CheckboxLabel(self.advancedBody)
         self.useGPULabel.setObjectName(u"useGPULabel")
         self.useGPULabel.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
-        self.fields.addWidget(self.useGPULabel, 3, 0, 1, 1)
+        self.useGPURow.addWidget(self.useGPULabel)
 
         self.useGPU = QCheckBox(self.advancedBody)
         self.useGPU.setObjectName(u"useGPU")
@@ -158,10 +183,11 @@ class Ui_DetectSettings(object):
         self.useGPU.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.useGPU.setChecked(True)
 
-        self.fields.addWidget(self.useGPU, 3, 1, 1, 1, Qt.AlignmentFlag.AlignRight)
+        self.useGPURow.addWidget(self.useGPU, 0, Qt.AlignmentFlag.AlignRight)
 
-        self.fields.setColumnStretch(0, 1)
-        self.fields.setColumnStretch(1, 2)
+
+        self.fields.addLayout(self.useGPURow)
+
 
         self.advancedLayout.addLayout(self.fields)
 
@@ -199,9 +225,6 @@ class Ui_DetectSettings(object):
 #if QT_CONFIG(accessibility)
         self.model.setAccessibleName(QCoreApplication.translate("DetectSettings", u"Streak detection model", None))
 #endif // QT_CONFIG(accessibility)
-#if QT_CONFIG(tooltip)
-        self.model.setToolTip(QCoreApplication.translate("DetectSettings", u"Choose the v4 large detector or the previous v3 nano detector.", None))
-#endif // QT_CONFIG(tooltip)
         self.confidenceLabel.setText(QCoreApplication.translate("DetectSettings", u"Confidence", None))
 #if QT_CONFIG(accessibility)
         self.confidence.setAccessibleName(QCoreApplication.translate("DetectSettings", u"Confidence threshold", None))
@@ -209,6 +232,10 @@ class Ui_DetectSettings(object):
         self.mergeLabel.setText(QCoreApplication.translate("DetectSettings", u"Merging", None))
         self.detectMergeNMS.setText(QCoreApplication.translate("DetectSettings", u" NMS ", None))
         self.detectMergeNMM.setText(QCoreApplication.translate("DetectSettings", u" Greedy NMM ", None))
+#if QT_CONFIG(tooltip)
+        self.detectMergeCollinear.setToolTip(QCoreApplication.translate("DetectSettings", u"Orientation-aware collinear OBB merging (keeps crossing streaks separate)", None))
+#endif // QT_CONFIG(tooltip)
+        self.detectMergeCollinear.setText(QCoreApplication.translate("DetectSettings", u" COL ", None))
 #if QT_CONFIG(tooltip)
         self.thresholdLabel.setToolTip(QCoreApplication.translate("DetectSettings", u"Merge threshold", None))
 #endif // QT_CONFIG(tooltip)
@@ -225,4 +252,3 @@ class Ui_DetectSettings(object):
         pass
     # retranslateUi
 
-Ui_detectSettings = Ui_DetectSettings

@@ -592,6 +592,7 @@ QFrame#detectMergeContainer {
 
 QPushButton#detectMergeNMS,
 QPushButton#detectMergeNMM,
+QPushButton#detectMergeCollinear,
 QPushButton#stackStreaksKeep,
 QPushButton#stackStreaksRemove,
 QPushButton#stackFadeOff,
@@ -609,7 +610,8 @@ QPushButton#stackFadeBoth {
 }
 
 QPushButton#detectMergeNMS,
-QPushButton#detectMergeNMM {
+QPushButton#detectMergeNMM,
+QPushButton#detectMergeCollinear {
     border: 1px solid transparent;
     padding: 2px 3px;
     min-height: 24px;
@@ -623,6 +625,7 @@ QPushButton#stackStreaksRemove {
 
 QPushButton#detectMergeNMS:checked,
 QPushButton#detectMergeNMM:checked,
+QPushButton#detectMergeCollinear:checked,
 QPushButton#stackStreaksKeep:checked,
 QPushButton#stackStreaksRemove:checked,
 QPushButton#stackFadeOff:checked,
@@ -635,12 +638,14 @@ QPushButton#stackFadeBoth:checked {
 }
 
 QPushButton#detectMergeNMS:checked,
-QPushButton#detectMergeNMM:checked {
+QPushButton#detectMergeNMM:checked,
+QPushButton#detectMergeCollinear:checked {
     font-weight: bold;
 }
 
 QPushButton#detectMergeNMS:hover:!checked,
 QPushButton#detectMergeNMM:hover:!checked,
+QPushButton#detectMergeCollinear:hover:!checked,
 QPushButton#stackStreaksKeep:hover:!checked,
 QPushButton#stackStreaksRemove:hover:!checked,
 QPushButton#stackFadeOff:hover:!checked,
@@ -675,12 +680,14 @@ QPushButton#stackFadeBoth:checked:focus:enabled {
 }
 
 QPushButton#detectMergeNMS:focus:enabled,
-QPushButton#detectMergeNMM:focus:enabled {
+QPushButton#detectMergeNMM:focus:enabled,
+QPushButton#detectMergeCollinear:focus:enabled {
     border-color: #0f172a;
 }
 
 QPushButton#detectMergeNMS:checked:focus:enabled,
-QPushButton#detectMergeNMM:checked:focus:enabled {
+QPushButton#detectMergeNMM:checked:focus:enabled,
+QPushButton#detectMergeCollinear:checked:focus:enabled {
     border-color: #ffffff;
 }
 

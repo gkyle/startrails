@@ -32,6 +32,13 @@ class ProjectTests(IsolatedTestCase):
         self.project = DenoiseProject(str(self.root / "first.proj_denoise"))
         self.app = self.make_app(self.project)
 
+    def test_legacy_v4_model_selection_preserves_large_detector(self):
+        project = Project()
+        project.streaks_model = "v4"
+        restored = jsonpickle.decode(jsonpickle.encode(project), on_missing="error")
+        restored.normalize_loaded_state()
+        self.assertEqual(restored.streaks_model, "v4L")
+
     def test_session_cancellation_survives_starting_the_next_stage(self):
         output = self.root / "cancelled-mask.png"
         with self.app.workflow.operation_session():
@@ -492,7 +499,7 @@ class ProjectTests(IsolatedTestCase):
         self.assertIsNone(STARTRAILS_DEFAULTS.streaks_removed)
         self.assertEqual(STARTRAILS_DEFAULTS.conf_threshold, 0.3)
         self.assertEqual(STARTRAILS_DEFAULTS.merge_threshold, 0.2)
-        self.assertEqual(STARTRAILS_DEFAULTS.merge_method, "GREEDYNMM")
+        self.assertEqual(STARTRAILS_DEFAULTS.merge_method, "COLLINEAR")
 
         proj = Project()
         self.assertEqual(proj.projectFile, DEFAULT_PROJECT_FILENAME)
@@ -536,7 +543,7 @@ class ProjectTests(IsolatedTestCase):
         self.assertEqual(project.batchSize, 0)
         self.assertFalse(project.useGPU)
         self.assertFalse(project.streaksRemoved)
-        self.assertEqual(project.streaks_model, "v4")
+        self.assertEqual(project.streaks_model, "v4N")
         self.assertTrue(project.include_foreground)
         self.assertIsNone(project.sky_mask_path)
         self.assertEqual(project.applied_corrections, 0)

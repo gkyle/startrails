@@ -51,7 +51,10 @@ class DetectSettings(QWidget):
         self.app = app
         if ui is not None:
             if hasattr(ui, "detectMergeNMS") and hasattr(ui, "detectMergeNMM"):
-                merge_method = SegmentedButtonGroup([ui.detectMergeNMS, ui.detectMergeNMM], parent=self)
+                merge_buttons = [ui.detectMergeNMS, ui.detectMergeNMM]
+                if hasattr(ui, "detectMergeCollinear"):
+                    merge_buttons.append(ui.detectMergeCollinear)
+                merge_method = SegmentedButtonGroup(merge_buttons, parent=self)
             else:
                 merge_method = getattr(ui, "detectMergeMethod", None)
 
@@ -76,9 +79,10 @@ class DetectSettings(QWidget):
             self.ui = Ui_DetectSettings()
             self.ui.setupUi(self)
             if hasattr(self.ui, "detectMergeNMS") and hasattr(self.ui, "detectMergeNMM"):
-                self.ui.mergeMethod = SegmentedButtonGroup(
-                    [self.ui.detectMergeNMS, self.ui.detectMergeNMM], parent=self
-                )
+                merge_buttons = [self.ui.detectMergeNMS, self.ui.detectMergeNMM]
+                if hasattr(self.ui, "detectMergeCollinear"):
+                    merge_buttons.append(self.ui.detectMergeCollinear)
+                self.ui.mergeMethod = SegmentedButtonGroup(merge_buttons, parent=self)
         self._first_file = None
         if getattr(self.ui, "advancedToggle", None) is not None:
             self.ui.advancedToggle.toggled.connect(self._toggle_advanced)
