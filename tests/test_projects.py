@@ -499,7 +499,7 @@ class ProjectTests(IsolatedTestCase):
         self.assertIsNone(STARTRAILS_DEFAULTS.streaks_removed)
         self.assertEqual(STARTRAILS_DEFAULTS.conf_threshold, 0.3)
         self.assertEqual(STARTRAILS_DEFAULTS.merge_threshold, 0.2)
-        self.assertEqual(STARTRAILS_DEFAULTS.merge_method, "GREEDYNMM")
+        self.assertEqual(STARTRAILS_DEFAULTS.merge_method, "COLLINEAR")
 
         proj = Project()
         self.assertEqual(proj.projectFile, DEFAULT_PROJECT_FILENAME)
