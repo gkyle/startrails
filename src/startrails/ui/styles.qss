@@ -614,7 +614,7 @@ QPushButton#detectMergeNMM,
 QPushButton#detectMergeCollinear {
     border: 1px solid transparent;
     padding: 2px 3px;
-    min-height: 0px;
+    min-height: 24px;
 }
 
 QPushButton#stackStreaksKeep,
