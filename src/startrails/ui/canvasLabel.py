@@ -1,15 +1,17 @@
 from collections import OrderedDict
+from math import floor
 import os
 from typing import List, Optional, Tuple
 import cv2
 import numpy as np
-from PySide6.QtCore import (Qt, QPointF, QTimer, Signal, QRect)
+from PySide6.QtCore import (Qt, QPointF, QTimer, Signal, QRect, QRectF)
 from PySide6.QtGui import (QPainter, QPaintEvent, QWheelEvent, QMouseEvent,
                            QPixmap, QColor, QPen, QPainterPath, QFont, QImage,
                            QImageReader, QCursor, qRgba)
 from PySide6.QtWidgets import QLabel, QWidget
 
 from startrails.lib.denoise.defaults import DEFAULT_MASK_BRUSH_RADIUS
+from startrails.lib.denoise.mask import MaskHandler
 from startrails.lib.file import File, InputFile, OutputFile
 from startrails.ui.signals import Signals, getSignals
 from startrails.ui.theme import themed_color
@@ -50,6 +52,9 @@ class CanvasLabel(QLabel):
         self.renderHeight: Optional[int] = None
         self.scale: Optional[float] = None
         self.ratio: Optional[float] = None
+        self._streak_region = None
+        self._streak_footprints = {}
+        self._streak_footprint_shape = None
         self.showDeletedMasks: bool = False
         self.findBrightestMode: bool = False
 
@@ -127,6 +132,7 @@ class CanvasLabel(QLabel):
 
     def _prepare_file_display(self, file: Optional[File]) -> None:
         """Update file identity and clear state belonging to the previous image."""
+        self._streak_footprints.clear()
         if self.findBrightestMode:
             self.setFindBrightestMode(False)
         if self.maskEditMode:
@@ -575,19 +581,41 @@ class CanvasLabel(QLabel):
                 return True
         return False
 
-    def checkMaskContains(self, masks, x, y):
-        if self.scale is None:
-            return
+    def set_streak_region(self, region):
+        # Own the region so callers cannot silently change cached intersections.
+        # Calling this setter also supports edits made to the same source array.
+        self._streak_region = region.copy() if region is not None else None
+        self._streak_footprints.clear()
+        self.update()
 
-        match = None
-        for idx, mask in enumerate(masks):
-            polygon = self.translateAndScalePoints(mask, self.scale)
-            path = QPainterPath()
-            path.addPolygon(polygon)
-            if path.contains(QPointF(x, y)):
-                match = idx
-                break
-        return match
+    def _streak_pixels(self, mask):
+        shape = (self.pixmap.height(), self.pixmap.width())
+        if shape != self._streak_footprint_shape:
+            self._streak_footprints.clear()
+            self._streak_footprint_shape = shape
+        key = id(mask)
+        cached = self._streak_footprints.get(key)
+        if cached is None or not np.array_equal(cached[0], mask):
+            if self._streak_region is not None and shape != self._streak_region.shape:
+                footprint = (0, 0, np.empty((0, 0), np.uint8))
+            else:
+                footprint = MaskHandler.polygon_pixels(mask, shape, self._streak_region)
+            cached = (np.array(mask, copy=True), footprint)
+            self._streak_footprints[key] = cached
+        return cached[1]
+
+    def _contains_pixel(self, footprint, x, y):
+        left, top, pixels = footprint
+        col = floor((x - self.posX) / self.scale) - left
+        row = floor((y - self.posY) / self.scale) - top
+        return 0 <= row < pixels.shape[0] and 0 <= col < pixels.shape[1] and pixels[row, col]
+
+    def checkMaskContains(self, masks, x, y):
+        if self.scale:
+            for idx, mask in enumerate(masks):
+                if self._contains_pixel(self._streak_pixels(mask), x, y):
+                    return idx
+        return None
 
     def mousePressEvent(self, ev: QMouseEvent) -> None:
         super().mousePressEvent(ev)
@@ -682,12 +710,9 @@ class CanvasLabel(QLabel):
                                 self.file.streaksMasks,
                                 self.file.streaksManualMasks,
                             )
-                            break
+                            return
 
-                    # mask
-                    path = QPainterPath()
-                    path.addPolygon(polygon)
-                    if not self.draggingNub and path.contains(QPointF(pos.x(), pos.y())):
+                    if self._contains_pixel(self._streak_pixels(mask), pos.x(), pos.y()):
                         self.selectedMask = (mask, [point.copy() for point in mask])
                         self.draggingMask = True
                         # If this was an auto-generated mask, switch it to manual
@@ -835,6 +860,12 @@ class CanvasLabel(QLabel):
             imgMousePos = self.translateAndScaleMousePoint(self.mouseX, self.mouseY, self.ratio)
 
             if isinstance(self.file, InputFile):
+                # Release removed/replaced detections while retaining entries moved
+                # between automatic, manual, and deleted masks during editing.
+                masks = self.file.streaksMasks + self.file.streaksManualMasks + self.file.streaksManualDeletedMasks
+                current_ids = {id(mask) for mask in masks}
+                for key in self._streak_footprints.keys() - current_ids:
+                    del self._streak_footprints[key]
                 if self.file.streaksMasks is not None:
                     for mask in self.file.streaksMasks:
                         self.drawMask(mask, QColor(0, 255, 0, 255), self.scale, painter)
@@ -866,20 +897,31 @@ class CanvasLabel(QLabel):
         pen.setWidth(1)
         pen.setColor(color)
         polygon = self.translateAndScalePoints(mask, scale)
-        path = QPainterPath()
-        path.addPolygon(polygon)
-        for point in polygon:
-            path.addEllipse(point, self.NUB_SIZE_TOLERANT, self.NUB_SIZE_TOLERANT)
-        if path.contains(QPointF(self.mouseX, self.mouseY)):
+        footprint = self._streak_pixels(mask)
+        x, y, pixels = footprint
+        hovered = self._contains_pixel(footprint, self.mouseX, self.mouseY)
+        pointer = QPointF(self.mouseX, self.mouseY)
+        near_corner = any((point - pointer).manhattanLength() <= self.NUB_SIZE_TOLERANT for point in polygon)
+        selected = any(selection is not None and selection[0] is mask for selection in (self.selectedMask, self.selectedNub))
+        show_handles = hovered or near_corner or selected
+        if pixels.size and (show_handles or self._streak_region is not None):
+            h, w = pixels.shape
+            overlay = QImage(pixels.data, w, h, pixels.strides[0], QImage.Format_Indexed8)
+            overlay.setColorTable([0, colorT.rgba()])
+            painter.save()
+            painter.setRenderHint(QPainter.SmoothPixmapTransform, False)
+            painter.drawImage(QRectF(self.posX + x * scale, self.posY + y * scale, w * scale, h * scale), overlay)
+            painter.restore()
+        if show_handles:
             pen2 = QPen()
             pen2.setWidth(1)
             pen2.setColor(QColor("#FFFFFF"))
             painter.setPen(pen2)
             for point in polygon:
                 painter.drawEllipse(point, self.NUB_SIZE, self.NUB_SIZE)
-            painter.setBrush(colorT)
-        painter.setPen(pen)
-        painter.drawPolygon(polygon)
+        if show_handles or self._streak_region is None:
+            painter.setPen(pen)
+            painter.drawPolygon(polygon)
         painter.setBrush(Qt.NoBrush)
 
     def translateAndScalePoints(self, points: List[List[float]], scale: float) -> List[QPointF]:

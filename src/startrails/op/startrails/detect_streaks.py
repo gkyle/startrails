@@ -212,10 +212,11 @@ class DetectStreaks(Observable):
                     raise CancelledError()
                 masks = processResults(processedObjectPredictions, BORDER)
 
-            clippedMasks = MaskHandler.clip_polygons(masks, sky) if sky is not None else masks
+            if sky is not None:
+                masks = [box for box in masks if MaskHandler.polygon_pixels(box, sky.shape, sky)[2].any()]
             if self.shouldInterrupt():
                 raise CancelledError()
-            file.streaksMasks = clippedMasks
+            file.streaksMasks = masks
             logger.info(
                 "Detected %d streaks in %s (%.2f s)",
                 len(file.streaksMasks), file.path, time.monotonic() - started,

@@ -10,10 +10,8 @@ import torch
 
 from support import IsolatedTestCase
 from startrails.op.startrails.detect_streaks import DetectStreaks, StreaksPredictor
-from startrails.op.startrails.export_masked_images import ExportMaskedImages
 from startrails.lib.file import InputFile
 from startrails.paths import APPLICATION_DIR
-from startrails.lib.denoise.mask import MaskHandler
 
 
 class PredictionBatchTests(IsolatedTestCase):
@@ -35,19 +33,7 @@ class PredictionBatchTests(IsolatedTestCase):
                 DetectStreaks(useGPU=device != "cpu", model_name=name)
                 load.assert_called_once_with(str(APPLICATION_DIR / "models/detectStreaks" / filename), task="obb")
 
-    def test_sky_clipping_preserves_rotated_polygons_entirely_inside_sky(self):
-        polygon = np.array([[10, 10], [170, 62], [167, 72], [7, 20]], dtype=np.int32)
-        for all_sky in (True, False):
-            with self.subTest(all_sky=all_sky):
-                sky = np.ones((192, 192), dtype=np.bool_)
-                if not all_sky:
-                    sky[96:] = False
-                clipped = MaskHandler.clip_polygons([polygon], sky)
-                self.assertEqual(len(clipped), 1)
-                # Rotated box edges must not become pixel-staircase control points.
-                np.testing.assert_array_equal(clipped[0], polygon)
-
-    def test_detection_masks_foreground_and_clips_crossing_predictions(self):
+    def test_detection_masks_foreground_and_keeps_one_box_across_disconnected_sky(self):
         detector = self.make_detector()
         path = self.root / "sky.png"
         pixels = np.full((24, 24, 3), 170, np.uint8)
@@ -55,6 +41,7 @@ class PredictionBatchTests(IsolatedTestCase):
         frame = InputFile(path.name, str(path))
         sky = np.zeros((24, 24), np.float32)
         sky[:12] = 1
+        sky[6:8] = 0
         crossing = np.array([[2, 2], [8, 2], [8, 22], [2, 22]])
         ground = np.array([[15, 16], [20, 16], [20, 22], [15, 22]])
         model_inputs = []
@@ -72,16 +59,12 @@ class PredictionBatchTests(IsolatedTestCase):
         # The global prediction receives the padded image; no foreground pixels reach inference.
         border = (model_inputs[-1].shape[0] - 24) // 2
         np.testing.assert_array_equal(model_inputs[-1][border + 12:border + 24], 0)
-        self.assertTrue(frame.streaksMasks)
-        raster = np.zeros(sky.shape, np.uint8)
-        cv2.fillPoly(raster, frame.streaksMasks, 1)
-        self.assertTrue(raster[2:12, 2:9].all())
-        self.assertFalse(raster[sky == 0].any())
+        np.testing.assert_array_equal(frame.streaksMasks, [crossing])
         with patch.object(detector, "predict", side_effect=AssertionError("No sky to inspect")):
             detector.detectStreaks([frame], 0.3, "NMS", 0.2, sky_mask=np.zeros_like(sky))
         self.assertEqual(frame.streaksMasks, [])
 
-    def test_clipping_is_not_published_after_cancellation(self):
+    def test_detection_is_not_published_after_cancellation(self):
         detector = self.make_detector()
         path = self.root / "cancel.png"
         self.assertTrue(cv2.imwrite(str(path), np.full((8, 8, 3), 170, np.uint8)))
@@ -93,13 +76,13 @@ class PredictionBatchTests(IsolatedTestCase):
 
         def clip(*args, **kwargs):
             detector.requestInterrupt()
-            return [polygon]
+            return 0, 0, np.ones((1, 1), np.uint8)
 
         with (
             patch.object(detector, "predict", side_effect=predict),
             patch("startrails.op.startrails.detect_streaks.yolo2sahi", return_value=[]),
             patch("startrails.op.startrails.detect_streaks.processResults", return_value=[polygon]),
-            patch("startrails.op.startrails.detect_streaks.MaskHandler.clip_polygons", side_effect=clip),
+            patch("startrails.op.startrails.detect_streaks.MaskHandler.polygon_pixels", side_effect=clip),
         ):
             detector.detectStreaks(
                 [frame], 0.3, "NMS", 0.2,
@@ -111,12 +94,14 @@ class PredictionBatchTests(IsolatedTestCase):
         path = self.root / "hole-input.png"
         self.assertTrue(cv2.imwrite(str(path), np.full((8, 8, 3), 170, np.uint8)))
         frame = InputFile(path.name, str(path))
-        frame.streaksMasks = [np.array([[0, 0], [7, 0], [7, 7], [0, 7]])]
         sky = np.ones((8, 8), dtype=np.bool_)
         sky[2, 2] = False
 
-        exporter = ExportMaskedImages()
-        exporter.exportMaskedImage(frame, str(self.root), region_mask=sky)
+        app = self.make_app()
+        app.project.rawInputFiles.append(frame)
+        app.workflow.save_sky_mask(sky.astype(np.float32))
+        frame.streaksMasks = [np.array([[0, 0], [7, 0], [7, 7], [0, 7]])]
+        app.workflow.doExportMaskedImages(str(self.root), lambda *args: None)
 
         exported = cv2.imread(str(self.root / "masked_hole-input.png"), cv2.IMREAD_UNCHANGED)
         self.assertEqual(exported[2, 2].tolist(), [170, 170, 170])
