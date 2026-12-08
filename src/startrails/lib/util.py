@@ -6,15 +6,18 @@ from typing import Callable, Optional, Union
 import cv2
 import numpy
 
+from startrails.lib.denoise.mask import MaskHandler
 from startrails.lib.image_io import IMWRITE_OPTIONS, imread, imwrite
 
 
 def applyMask(image, masks, *, region_mask=None):
     if region_mask is not None:
-        removal = numpy.zeros(image.shape[:2], dtype=numpy.uint8)
+        if region_mask.shape != image.shape[:2]:
+            raise ValueError("Sky mask dimensions must match the input image.")
         for mask in masks:
-            cv2.fillPoly(removal, [mask], 1)
-        image[(removal > 0) & region_mask] = 0
+            x, y, pixels = MaskHandler.polygon_pixels(mask, region_mask.shape, region_mask)
+            height, width = pixels.shape
+            image[y:y + height, x:x + width][pixels.view(bool)] = 0
         return image
     for mask in masks:
         cv2.fillPoly(image, [mask], (0, 0, 0))

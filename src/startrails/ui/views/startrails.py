@@ -304,6 +304,7 @@ class StarTrailsView(ModeView):
         self._foreground_swap_timer.stop()
         if self.mask_controller is not None:
             self.mask_controller.teardown()
+            self.shell.canvas_main.set_streak_region(None)
         self.clearSourceLookup()
         super().teardown()
         if self.sidebar is not None:
@@ -459,7 +460,19 @@ class StarTrailsView(ModeView):
         self.app.workflow.save_sky_mask(mask)
         self._refresh_sky_processing()
 
+    def _refresh_streak_region(self):
+        if self.mask_controller is None:
+            return
+        try:
+            region = self.app.workflow.get_processing_sky_region()
+        except (OSError, ValueError) as error:
+            self.sidebar.skySettings.ui.error.setText(str(error))
+            self.sidebar.skySettings.ui.error.show()
+            region = None
+        self.shell.canvas_main.set_streak_region(region)
+
     def _refresh_sky_processing(self):
+        self._refresh_streak_region()
         self.clearSourceLookup()
         self.inputFiles.model.refresh_annotations()
         self.slotRefreshOutputs()
@@ -517,6 +530,7 @@ class StarTrailsView(ModeView):
             self.shell.canvas_main.set_denoise_mask(None)
         self.clearSourceLookup()
         self._reset_preview_toggles()
+        self._refresh_streak_region()
         self.showFile(None)
         if self.inputFiles is None:
             return

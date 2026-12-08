@@ -17,29 +17,26 @@ class MaskHandler:
         """Validate a full-resolution sky mask and select its sky pixels without resizing."""
         if mask.shape != tuple(shape):
             raise ValueError("Sky mask dimensions must match the input image.")
+        if mask.dtype == np.bool_:
+            return mask
         if not np.isfinite(mask).all() or np.any((mask < 0) | (mask > 1)):
             raise ValueError("Sky mask values must be finite and between 0 and 1.")
         sky_threshold = 0.5
         return mask > sky_threshold
 
     @staticmethod
-    def clip_polygons(polygons: list[np.ndarray], region: np.ndarray) -> list[np.ndarray]:
-        """Clip detected polygons to a binary processing region, dropping empty intersections."""
-        clipped = []
-        for polygon in polygons:
-            points = np.asarray(polygon, dtype=np.int32)
-            raster = np.zeros(region.shape, dtype=np.uint8)
-            cv2.fillPoly(raster, [points], 1)
-            within_image = np.all((points >= 0) & (points < region.shape[::-1]))
-            if within_image and region[raster != 0].all():
-                # Keep editable vertices when no clipping is needed. Retracing a
-                # rasterized diagonal replaces a straight edge with pixel steps.
-                clipped.append(polygon)
-                continue
-            raster[~region] = 0
-            contours, _ = cv2.findContours(raster, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            clipped.extend(contour.reshape(-1, 2) for contour in contours if len(contour) >= 3)
-        return clipped
+    def polygon_pixels(polygon, shape, region):
+        """Rasterize the editable polygon within its image bounds and optional binary sky region."""
+        points = np.asarray(polygon, dtype=np.int32)
+        x, y, width, height = cv2.boundingRect(points)
+        right, bottom = min(shape[1], x + width), min(shape[0], y + height)
+        x, y = max(0, x), max(0, y)
+        pixels = np.zeros((max(0, bottom - y), max(0, right - x)), np.uint8)
+        if pixels.size:
+            cv2.fillPoly(pixels, [points], 1, offset=(-x, -y))
+            if region is not None:
+                pixels &= region[y:bottom, x:right]
+        return x, y, pixels
 
     @classmethod
     def create_mask(

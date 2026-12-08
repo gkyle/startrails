@@ -143,6 +143,21 @@ class CanvasTests(QtTestCase):
         self.assertEqual(rendered.pixelColor(40, 50).red(), 0)
         self.assertEqual(rendered.pixelColor(210, 260).green(), 0)
 
+    def test_split_sky_shading_and_hit_testing_follow_one_rotated_box(self):
+        canvas = self.canvas
+        frame = InputFile("input", "")
+        frame.streaksMasks = [np.int32([[40, 80], [320, 220], [300, 260], [20, 120]])]
+        canvas.set_file_pixels(frame, np.zeros((400, 400, 3), np.uint8))
+        sky = np.ones((400, 400), bool)
+        sky[:, 150:180] = False
+        canvas.set_streak_region(sky)
+        canvas.mouseX, canvas.mouseY = 100, 130
+        preview = canvas.grab().toImage()
+        for x, y, affected in ((100, 130, True), (160, 160, False), (240, 200, True), (100, 210, False)):
+            with self.subTest(x=x, y=y):
+                self.assertEqual(preview.pixelColor(x, y).green() > 0, affected)
+                self.assertEqual(canvas.checkMaskContains(frame.streaksMasks, x, y), 0 if affected else None)
+
     def test_set_file_caches_pixmap_and_respects_reload(self):
         path_a = self.root / "a.tif"
         path_b = self.root / "b.tif"
