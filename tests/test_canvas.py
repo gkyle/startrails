@@ -7,6 +7,7 @@ from PySide6.QtGui import QKeyEvent, QMouseEvent
 
 from support import QtTestCase, qt_app
 from startrails.lib.file import File, InputFile
+from startrails.lib.denoise.mask import MaskHandler
 from startrails.lib.image_io import imwrite
 from startrails.ui.canvasLabel import CanvasLabel
 
@@ -157,6 +158,46 @@ class CanvasTests(QtTestCase):
             with self.subTest(x=x, y=y):
                 self.assertEqual(preview.pixelColor(x, y).green() > 0, affected)
                 self.assertEqual(canvas.checkMaskContains(frame.streaksMasks, x, y), 0 if affected else None)
+
+    def test_streak_footprints_are_shared_by_repaints_and_hit_testing(self):
+        canvas = self.canvas
+        frame = InputFile("input", "")
+        box = np.int32([[10, 10], [350, 300], [340, 320], [0, 30]])
+        frame.streaksMasks = [box]
+        canvas.set_file_pixels(frame, np.zeros((400, 400, 3), np.uint8))
+        with patch.object(MaskHandler, "polygon_pixels", wraps=MaskHandler.polygon_pixels) as rasterize:
+            for x, y in ((380, 10), (100, 100), (200, 180)):
+                canvas.mouseX, canvas.mouseY = x, y
+                canvas.grab()
+                canvas.checkMaskContains(frame.streaksMasks, x, y)
+            self.assertEqual(rasterize.call_count, 1)
+
+            # An in-place edit must replace the footprint, including during dragging.
+            box[:, 0] += 20
+            canvas.grab()
+            canvas.checkMaskContains(frame.streaksMasks, 100, 100)
+            self.assertEqual(rasterize.call_count, 2)
+
+            sky = np.ones((400, 400), bool)
+            canvas.set_streak_region(sky)
+            canvas.grab()
+            self.assertEqual(rasterize.call_count, 3)
+            sky[:] = False
+            canvas.set_streak_region(sky)
+            canvas.grab()
+            self.assertIsNone(canvas.checkMaskContains(frame.streaksMasks, 100, 100))
+            self.assertEqual(rasterize.call_count, 4)
+
+            canvas.set_streak_region(None)
+            canvas.grab()
+            self.assertEqual(rasterize.call_count, 5)
+            canvas.setFromNumpyArray(np.zeros((200, 200, 3), np.uint8))
+            canvas.grab()
+            self.assertEqual(rasterize.call_count, 6)
+
+            frame.streaksMasks.clear()
+            canvas.grab()
+            self.assertFalse(canvas._streak_footprints)
 
     def test_set_file_caches_pixmap_and_respects_reload(self):
         path_a = self.root / "a.tif"

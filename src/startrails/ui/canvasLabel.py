@@ -53,6 +53,8 @@ class CanvasLabel(QLabel):
         self.scale: Optional[float] = None
         self.ratio: Optional[float] = None
         self._streak_region = None
+        self._streak_footprints = {}
+        self._streak_footprint_shape = None
         self.showDeletedMasks: bool = False
         self.findBrightestMode: bool = False
 
@@ -130,6 +132,7 @@ class CanvasLabel(QLabel):
 
     def _prepare_file_display(self, file: Optional[File]) -> None:
         """Update file identity and clear state belonging to the previous image."""
+        self._streak_footprints.clear()
         if self.findBrightestMode:
             self.setFindBrightestMode(False)
         if self.maskEditMode:
@@ -579,14 +582,27 @@ class CanvasLabel(QLabel):
         return False
 
     def set_streak_region(self, region):
-        self._streak_region = region
+        # Own the region so callers cannot silently change cached intersections.
+        # Calling this setter also supports edits made to the same source array.
+        self._streak_region = region.copy() if region is not None else None
+        self._streak_footprints.clear()
         self.update()
 
     def _streak_pixels(self, mask):
         shape = (self.pixmap.height(), self.pixmap.width())
-        if self._streak_region is not None and shape != self._streak_region.shape:
-            return 0, 0, np.empty((0, 0), np.uint8)
-        return MaskHandler.polygon_pixels(mask, shape, self._streak_region)
+        if shape != self._streak_footprint_shape:
+            self._streak_footprints.clear()
+            self._streak_footprint_shape = shape
+        key = id(mask)
+        cached = self._streak_footprints.get(key)
+        if cached is None or not np.array_equal(cached[0], mask):
+            if self._streak_region is not None and shape != self._streak_region.shape:
+                footprint = (0, 0, np.empty((0, 0), np.uint8))
+            else:
+                footprint = MaskHandler.polygon_pixels(mask, shape, self._streak_region)
+            cached = (np.array(mask, copy=True), footprint)
+            self._streak_footprints[key] = cached
+        return cached[1]
 
     def _contains_pixel(self, footprint, x, y):
         left, top, pixels = footprint
@@ -844,6 +860,12 @@ class CanvasLabel(QLabel):
             imgMousePos = self.translateAndScaleMousePoint(self.mouseX, self.mouseY, self.ratio)
 
             if isinstance(self.file, InputFile):
+                # Release removed/replaced detections while retaining entries moved
+                # between automatic, manual, and deleted masks during editing.
+                masks = self.file.streaksMasks + self.file.streaksManualMasks + self.file.streaksManualDeletedMasks
+                current_ids = {id(mask) for mask in masks}
+                for key in self._streak_footprints.keys() - current_ids:
+                    del self._streak_footprints[key]
                 if self.file.streaksMasks is not None:
                     for mask in self.file.streaksMasks:
                         self.drawMask(mask, QColor(0, 255, 0, 255), self.scale, painter)
